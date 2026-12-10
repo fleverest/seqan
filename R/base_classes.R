@@ -1,4 +1,6 @@
 #' @import S7
+#' @importFrom stats update
+#' @importFrom utils tail
 NULL
 
 
@@ -16,6 +18,8 @@ NULL
 #' - `get_rest(source, from)`: Get all remaining records from position 'from'
 #' - `get_length(source)`: Get current total length of data source
 #'
+#' @param description A short description of the data source
+#'
 #' @export
 Source <- S7::new_class("Source",
   properties = list(
@@ -27,9 +31,11 @@ Source <- S7::new_class("Source",
 #' Get n records from source
 #'
 #' @param source A Source object
-#' @param n Number of records to retrieve
 #' @param from Starting position, 1-indexed
-#' @return Vector of records
+#' @param n Number of records to retrieve
+#' @param ... Additional arguments passed to methods
+#' @return Vector of at most `n` records; empty if `from` is past the end of
+#'   the source
 #' @export
 get_n <- S7::new_generic("get_n", "source", function(source, from, n, ...) {
   S7::S7_dispatch()
@@ -37,9 +43,11 @@ get_n <- S7::new_generic("get_n", "source", function(source, from, n, ...) {
 
 #' Get remaining records from source
 #'
-#' @param source A Source object  
-#' @param from Starting position
-#' @return Vector of remaining records
+#' @param source A Source object
+#' @param from Starting position, 1-indexed
+#' @param ... Additional arguments passed to methods
+#' @return Vector of remaining records; empty if `from` is past the end of
+#'   the source
 #' @export
 get_rest <- S7::new_generic("get_rest", "source", function(source, from, ...) {
   S7::S7_dispatch()
@@ -48,6 +56,7 @@ get_rest <- S7::new_generic("get_rest", "source", function(source, from, ...) {
 #' Get current length of source
 #'
 #' @param source A Source object
+#' @param ... Additional arguments passed to methods
 #' @return Integer length of data source
 #' @export
 get_length <- S7::new_generic("get_length", "source", function(source, ...) {
@@ -71,11 +80,15 @@ get_length <- S7::new_generic("get_length", "source", function(source, ...) {
 #' - `fetch(stream)`: Fetch new records, transform, and update position state
 #' - `reset(stream)`: Reset stream state to initial position
 #'
+#' @param source A [Source] object
+#' @param current_idx Position of the first record to fetch, 1-indexed
+#' @param transform_records Function applied to each batch of fetched records
+#'
 #' @examples
 #' 
 #' x <- c(0, 1, 0, 0, 1, 1)
 #' src <- VectorSource(x)
-#' stream <- Stream(source = src, transform_record = function(x) x + 1)
+#' stream <- Stream(source = src, transform_records = function(x) x + 1)
 #' fetch(stream) # Returns c(1, 2, 1, 1, 2, 2)
 #' fetch(stream) # Returns numeric(0) since no new data
 #' x <- c(x, 0, 1)
@@ -104,28 +117,22 @@ Stream <- S7::new_class("Stream",
 #' Fetch new data from stream
 #'
 #' @param stream A Stream object
+#' @param ... Additional arguments passed to methods
 #' @return Transformed records fetched from the stream's current position
 #' @export
 fetch <- S7::new_generic("fetch", "stream", function(stream, ...) {
   S7::S7_dispatch()
 })
 
-#' @export
 S7::method(fetch, Stream) <- function(stream, ...) {
-  # Get current position
   current_idx <- stream@state$current_idx
-  
-  # Check if we're past the end of the source
-  source_length <- get_length(stream@source)
-  if (current_idx > source_length) {
-    return(numeric(0))  # Or appropriate empty vector type
-  }
-  
-  # Get all remaining data from source
+
+  # A single read, so a source that grows between calls can't be seen in two
+  # different states. Empty (but correctly typed) once the source is exhausted.
   raw_data <- get_rest(stream@source, from = current_idx)
 
   # Update state to reflect we've consumed this data
-  stream@state$current_idx <- source_length + 1L
+  stream@state$current_idx <- current_idx + length(raw_data)
 
   # Transform and return
   stream@transform_records(raw_data)
@@ -134,13 +141,13 @@ S7::method(fetch, Stream) <- function(stream, ...) {
 #' Reset object to initial state
 #'
 #' @param object A Stream or Stat object
+#' @param ... Additional arguments passed to methods
 #' @return The object (invisibly), with state reset
 #' @export
 reset <- S7::new_generic("reset", "object", function(object, ...) {
   S7::S7_dispatch()
 })
 
-#' @export
 S7::method(reset, Stream) <- function(object, ...) {
   # Reset stream position to beginning
   object@state$current_idx <- 1L
@@ -168,6 +175,11 @@ S7::method(reset, Stream) <- function(object, ...) {
 #' - decision/result: Current state of the analysis
 #' - history: Record of sequential statistics over time
 #'
+#' @param stream Optional [Stream] to fetch data from, `NULL` if data are fed
+#'   directly
+#' @param description A short description of the procedure
+#' @param state Environment holding the procedure's mutable state
+#'
 #' @name Stat
 #' @export
 Stat <- S7::new_class("Stat",
@@ -181,17 +193,35 @@ Stat <- S7::new_class("Stat",
 
 #' Update a Stat with new data
 #'
-#' @param stat A Stat object
-#' @param ... Additional arguments (e.g., new_data to feed new data directly)
-#' @return Result/decision after update (implementation-dependent)
-#' @export
-update <- S7::new_generic("update", "stat", function(stat, ...) {
-  S7::S7_dispatch()
-})
+#' @description
+#' Stats are updated with methods for the [stats::update()] generic, so that
+#' seqan does not mask it.
+#'
+#' @param object A Stat object
+#' @param new_x New data to feed directly. If `NULL` (the default), unseen data
+#'   are fetched from the Stat's Stream.
+#' @param ... Additional arguments (unused)
+#' @return The Stat (invisibly), with its state updated
+#' @name update.Stat
+#' @aliases update
+NULL
+
+# New data for an update: `new_x` if given, otherwise whatever is unseen on the
+# stat's stream.
+new_data <- function(stat, new_x = NULL) {
+  if (!is.null(new_x)) {
+    return(new_x)
+  }
+  if (is.null(stat@stream)) {
+    stop("You must provide `new_x` when no stream is available.")
+  }
+  fetch(stat@stream)
+}
 
 #' Check if procedure has stopped
 #'
 #' @param stat A Stat object
+#' @param ... Additional arguments passed to methods
 #' @return Logical indicating if stopping condition reached
 #' @export
 is_stopped <- S7::new_generic("is_stopped", "stat")
@@ -201,6 +231,7 @@ is_stopped <- S7::new_generic("is_stopped", "stat")
 #' 
 #' @param stat A Stat object
 #' @param n Number of historical values to retrieve
+#' @param ... Additional arguments passed to methods
 #' @return The value(s) taken by the statistic
 #' @export
 value <- S7::new_generic("value", "stat", function(stat, n = 1L, ...) {
@@ -211,6 +242,7 @@ value <- S7::new_generic("value", "stat", function(stat, n = 1L, ...) {
 #' The number of data points processed so far
 #' 
 #' @param stat A Stat object
+#' @param ... Additional arguments passed to methods
 #' @return Integer count of data points processed
 #' @export
 n_obs <- S7::new_generic("n_obs", "stat", function(stat, ...) {
@@ -228,12 +260,15 @@ n_obs <- S7::new_generic("n_obs", "stat", function(stat, ...) {
 #' @details
 #' A Test provides additional generics and attributes specific to hypothesis
 #' testing, including:
-#' - `decision(test)`: Returns the current decision ("Continue", "Reject", "Accept")
+#' - `decision(test)`: Returns the current decision (`"continue"`,
+#'   `"reject_H0"` or `"accept_H0"`)
 #' - Test-specific stopping rules based on evidence accumulation
 #'
 #' Common test attributes:
 #' - alpha: Type I error rate
 #' - beta: Type II error rate
+#'
+#' @inheritParams Stat
 #'
 #' @name Test
 #' @export
@@ -245,9 +280,10 @@ Test <- S7::new_class("Test",
 #' Get the current test decision
 #'
 #' @param test A Test object
-#' @return Character string indicating the current decision: 
-#'   "Continue" (insufficient evidence), "Reject" (reject the null hypothesis), 
-#'   or "Accept" (accept the null hypothesis)
+#' @param ... Additional arguments passed to methods
+#' @return Character string indicating the current decision:
+#'   `"continue"` (insufficient evidence), `"reject_H0"` (reject the null
+#'   hypothesis), or `"accept_H0"` (accept the null hypothesis)
 #' @export
 decision <- S7::new_generic("decision", "test", function(test, ...) {
   S7::S7_dispatch()
@@ -256,6 +292,7 @@ decision <- S7::new_generic("decision", "test", function(test, ...) {
 #' Get the stopping time of a sequential test
 #'
 #' @param test A Test object
+#' @param ... Additional arguments passed to methods
 #' @return Integer giving the number of observations processed when the test
 #'   stopped, or \code{NA} if the test has not yet stopped
 #' @export

@@ -9,10 +9,13 @@ get_rest(source, from, ...)
 \arguments{
 \item{source}{A Source object}
 
-\item{from}{Starting position}
+\item{from}{Starting position, 1-indexed}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
-Vector of remaining records
+Vector of remaining records; empty if \code{from} is past the end of
+the source
 }
 \description{
 Get remaining records from source

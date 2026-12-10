@@ -8,6 +8,8 @@ n_obs(stat, ...)
 }
 \arguments{
 \item{stat}{A Stat object}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
 Integer count of data points processed

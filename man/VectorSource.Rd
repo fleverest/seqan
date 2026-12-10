@@ -7,15 +7,19 @@
 VectorSource(x, env = parent.frame())
 }
 \arguments{
-\item{x}{The variable name or vector containing the data.}
+\item{x}{The vector containing the data: a variable (\code{x}), its name as a
+string (\code{"x"}), or an expression that evaluates to a vector
+(\code{my_list$data}).}
 
-\item{env}{The environment containing the variable.}
+\item{env}{The environment in which \code{x} is evaluated. Enclosing
+environments are searched too.}
 }
 \value{
 A VectorSource object.
 }
 \description{
-Source data from a vector in an environment.
+The vector is looked up afresh on every access, so data appended to it after
+the source was created are seen by the source.
 }
 \examples{
 
@@ -23,7 +27,7 @@ x <- c(1, 2, 3, 4, 5)
 src <- VectorSource(x)
 
 # Returns c(1, 2, 3)
-get_n(src, from = 1, n = 3) 
+get_n(src, from = 1, n = 3)
 # Returns c(4, 5)
 get_rest(src, from = 4)
 

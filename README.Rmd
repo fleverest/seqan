@@ -8,6 +8,10 @@ library(seqan)
 
 # seqan
 
+<!-- badges: start -->
+[![R-CMD-check](https://github.com/fleverest/seqan/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/fleverest/seqan/actions/workflows/R-CMD-check.yaml)
+<!-- badges: end -->
+
 Tools for online sequential analysis in R.
 
 ## Installation
@@ -36,7 +40,7 @@ str(src)
 ### Using a stream
 
 ```{r}
-stream <- Stream(source = src, transform_record = function(x) x + 1)
+stream <- Stream(source = src, transform_records = function(x) x + 1)
 
 stream
 as.list(stream@state)

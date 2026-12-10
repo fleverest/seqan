@@ -10,6 +10,8 @@ value(stat, n = 1L, ...)
 \item{stat}{A Stat object}
 
 \item{n}{Number of historical values to retrieve}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
 The value(s) taken by the statistic

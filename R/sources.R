@@ -1,114 +1,122 @@
+# `from` must be a single positive index.
+check_from <- function(from) {
+  if (length(from) != 1L || is.na(from) || from < 1L) {
+    stop(sprintf("'from' must be a positive index, got %s", format(from)))
+  }
+  invisible(from)
+}
+
+# `n` must be a single positive count.
+check_n <- function(n) {
+  if (length(n) != 1L || is.na(n) || n < 1L) {
+    stop(sprintf("'n' must be positive, got %s", format(n)))
+  }
+  invisible(n)
+}
+
+
 #' Source data from a vector in an environment.
-#' 
-#' @param x The variable name or vector containing the data.
-#' @param env The environment containing the variable.
+#'
+#' @description
+#' The vector is looked up afresh on every access, so data appended to it after
+#' the source was created are seen by the source.
+#'
+#' @param x The vector containing the data: a variable (`x`), its name as a
+#'   string (`"x"`), or an expression that evaluates to a vector
+#'   (`my_list$data`).
+#' @param env The environment in which `x` is evaluated. Enclosing
+#'   environments are searched too.
 #' @return A VectorSource object.
-#' 
+#'
 #' @examples
-#' 
+#'
 #' x <- c(1, 2, 3, 4, 5)
 #' src <- VectorSource(x)
-#' 
+#'
 #' # Returns c(1, 2, 3)
-#' get_n(src, from = 1, n = 3) 
+#' get_n(src, from = 1, n = 3)
 #' # Returns c(4, 5)
 #' get_rest(src, from = 4)
-#' 
+#'
 #' @export
 VectorSource <- S7::new_class("VectorSource",
   parent = Source,
   properties = list(
-    x = S7::class_character,
+    expr = S7::class_language,
     env = S7::class_environment
   ),
   constructor = function(x, env = parent.frame()) {
-    # Capture the expression
-    x_expr <- substitute(x)
-    
-    # Handle different cases
-    x_name <- if (is.character(x_expr)) {
-      # Already a string: VectorSource("our_data")
-      x
-    } else if (is.name(x_expr)) {
-      # Symbol: VectorSource(our_data)
-      as.character(x_expr)
-    } else {
-      # Complex expression: VectorSource(my_list$data)
-      # Fall back to string representation
-      deparse(x_expr)
+    force(env)
+    expr <- substitute(x)
+    if (is.character(expr)) {
+      # A variable name given as a string: VectorSource("our_data")
+      expr <- as.name(expr)
     }
-    
-    # Validate that variable exists in environment
-    if (!exists(x_name, envir = env, inherits = FALSE)) {
-      stop(sprintf("Variable '%s' not found in the specified environment", x_name))
+    if (!is.language(expr)) {
+      stop("`x` must be a variable or an expression, not a literal value.")
     }
-    
+    label <- paste(deparse(expr), collapse = " ")
+
+    data <- tryCatch(
+      eval(expr, env),
+      error = function(e) {
+        stop(
+          sprintf(
+            "Could not evaluate '%s' in the specified environment: %s",
+            label, conditionMessage(e)
+          ),
+          call. = FALSE
+        )
+      }
+    )
+    if (!is.atomic(data) && !is.list(data)) {
+      stop(sprintf("'%s' is not a vector", label), call. = FALSE)
+    }
+
     S7::new_object(
       S7::S7_object(),
-      description = sprintf("Vector '%s'", x_name),
-      x = x_name,
+      description = sprintf("Vector '%s'", label),
+      expr = expr,
       env = env
     )
   }
 )
 
-#' @export
+# The current contents of the vector behind a VectorSource.
+vector_data <- function(source) {
+  eval(source@expr, source@env)
+}
+
 S7::method(get_n, VectorSource) <- function(source, from, n, ...) {
-  # Get the data vector from the environment
-  data <- get(source@x, envir = source@env, inherits = FALSE)
-  
-  # Validate from index
-  total_length <- length(data)
-  if (from < 1L) {
-    stop(sprintf("'from' must be positive, got %d", from))
-  }
-  
-  # If from is past the end, return empty vector
-  if (from > total_length) {
-    return(data[integer(0)])  # Returns empty vector of same type as data
-  }
-  
-  # Validate n
-  if (n < 1L) {
-    stop(sprintf("'n' must be positive, got %d", n))
-  }
-  
-  # Calculate end index (don't go past end of data)
-  to <- min(from + n - 1L, total_length)
-  
-  # Return the slice
-  data[from:to]
+  check_from(from)
+  check_n(n)
+  data <- vector_data(source)
+  # Don't go past the end; empty vector of the same type as the data if `from`
+  # is already past it
+  to <- min(from + n - 1, length(data))
+  if (from > to) data[0L] else data[from:to]
 }
 
-#' @export
 S7::method(get_rest, VectorSource) <- function(source, from, ...) {
-  # Get the data vector from the environment
-  data <- get(source@x, envir = source@env, inherits = FALSE)
-  
-  # Validate from index
-  total_length <- length(data)
-  if (from < 1L || from > total_length) {
-    stop(sprintf("'from' must be between 1 and %d, got %d", total_length, from))
-  }
-  
-  # Return everything from 'from' to end
-  data[from:total_length]
+  check_from(from)
+  data <- vector_data(source)
+  # Empty vector of the same type as the data once `from` is past the end
+  if (from > length(data)) data[0L] else data[from:length(data)]
 }
 
-#' @export
 S7::method(get_length, VectorSource) <- function(source, ...) {
-  # Get the data vector and return its length
-  length(get(source@x, envir = source@env, inherits = FALSE))
+  length(vector_data(source))
 }
 
 
 #' Source lines of data from a text file
 #'
 #' @description
-#' Reads numeric data from a text file, one value per line. Efficiently reads
-#' only the lines needed rather than reading the entire file each time.
+#' Reads numeric data from a text file, one value per line. Only the lines
+#' requested are parsed, rather than the entire file each time. A blank or
+#' non-numeric line is read as `NA`.
 #'
-#' @field filepath Character path to the file
+#' @param filepath Character path to the file
 #'
 #' @export
 TextFileSource <- S7::new_class("TextFileSource",
@@ -121,7 +129,7 @@ TextFileSource <- S7::new_class("TextFileSource",
     if (!file.exists(filepath)) {
       stop(sprintf("File does not exist: %s", filepath))
     }
-    
+
     S7::new_object(
       S7::S7_object(),
       description = sprintf("File '%s'", basename(filepath)),
@@ -130,55 +138,32 @@ TextFileSource <- S7::new_class("TextFileSource",
   }
 )
 
-#' @export
+# Read lines `from`, `from + 1`, ... of a file as numbers, one per line;
+# `n_lines = -1` reads to the end. `numeric(0)` when `from` is past the end.
+read_numeric_lines <- function(filepath, from, n_lines = -1L) {
+  lines <- scan(
+    filepath,
+    what = character(),
+    sep = "\n",
+    skip = from - 1L,
+    nlines = n_lines,
+    blank.lines.skip = FALSE,
+    quiet = TRUE
+  )
+  suppressWarnings(as.numeric(lines))
+}
+
 S7::method(get_length, TextFileSource) <- function(source, ...) {
-  con <- file(source@filepath, "r")
-  on.exit(close(con), add = TRUE)
-  all_lines <- readLines(con)
-  length(all_lines)
+  length(readLines(source@filepath))
 }
 
-#' @export
-S7::method(get_n, TextFileSource) <- function(source, n, from, ...) {
-  # Read specific lines from file
-  con <- file(source@filepath, "r")
-  on.exit(close(con))
-  
-  # Read all lines up to what we need
-  all_lines <- readLines(con)
-  total_length <- length(all_lines)
-  
-  # Validate from
-  if (from < 1L || from > total_length) {
-    stop(sprintf("'from' must be between 1 and %d, got %d", total_length, from))
-  }
-  
-  # Calculate range
-  to <- min(from + n - 1L, total_length)
-  
-  # Select the requested lines
-  all_lines[from:to]
+S7::method(get_n, TextFileSource) <- function(source, from, n, ...) {
+  check_from(from)
+  check_n(n)
+  read_numeric_lines(source@filepath, from, n_lines = n)
 }
 
-#' @export
 S7::method(get_rest, TextFileSource) <- function(source, from, ...) {
-  # Read from position to end
-  con <- file(source@filepath, "r")
-  on.exit(close(con))
-  
-  all_lines <- readLines(con)
-  total_length <- length(all_lines)
-  
-  # Validate from
-  if (from < 1L) {
-    stop(sprintf("'from' must be positive, got %d", from))
-  }
-  
-  # If from is past end, return empty
-  if (from > total_length) {
-    return(numeric(0))
-  }
-  
-  # Select requested lines
-  all_lines[from:total_length]
+  check_from(from)
+  read_numeric_lines(source@filepath, from)
 }

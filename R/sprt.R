@@ -20,11 +20,15 @@
 #' 
 #' Where A = β/(1-α) and B = (1-β)/α for Type I error α and Type II error β.
 #'
-#' @field log_likelihood_ratio_fn Function that computes log(f1(x)/f0(x)) for a data point
-#' @field alpha Nominal Type I error rate (probability of rejecting H0 when true)
-#' @field beta Nominal Type II error rate (probability of accepting H0 when H1 is true)
-#' @field lower_threshold Numeric Lower decision boundary log(A)
-#' @field upper_threshold Numeric Upper decision boundary log(B)
+#' @param log_likelihood_ratio_fn Function that computes log(f1(x)/f0(x)) for a data point
+#' @param alpha Nominal Type I error rate (probability of rejecting H0 when true)
+#' @param beta Nominal Type II error rate (probability of accepting H0 when H1 is true)
+#' @param stream Optional [Stream] to fetch data from; `NULL` to feed data
+#'   directly with `update(sprt, new_x = data)`
+#'
+#' @details
+#' The decision boundaries log(A) and log(B) are stored in the
+#' `lower_threshold` and `upper_threshold` properties.
 #'
 #' @examples
 #' # Test if coin is fair (p=0.5) vs biased (p=0.7)
@@ -95,20 +99,16 @@ SPRT <- S7::new_class("SPRT",
   }
 )
 
-#' @export
-S7::method(update, SPRT) <- function(stat, new_x = NULL, ...) {
+#' @rdname update.Stat
+#' @usage NULL
+S7::method(update, SPRT) <- function(object, new_x = NULL, ...) {
+  stat <- object
   was_stopped <- is_stopped(stat)
   if (was_stopped) {
     message("SPRT has already stopped. Use reset() to restart.")
   }
 
-  # If no new_x provided, fetch from stream
-  if (is.null(new_x)) {
-    if (is.null(stat@stream)) {
-      stop("You must provide `new_x` when no stream is available.")
-    }
-    new_x <- fetch(stat@stream)
-  }
+  new_x <- new_data(stat, new_x)
 
   if (length(new_x) == 0) {
     return(invisible(stat))
@@ -142,7 +142,6 @@ S7::method(update, SPRT) <- function(stat, new_x = NULL, ...) {
   invisible(stat)
 }
 
-#' @export
 S7::method(reset, SPRT) <- function(object, ...) {
   # Reset all state
   object@state$llr <- 0
@@ -159,17 +158,14 @@ S7::method(reset, SPRT) <- function(object, ...) {
   invisible(object)
 }
 
-#' @export
 S7::method(is_stopped, SPRT) <- function(stat, ...) {
   decision(stat) != "continue"
 }
 
-#' @export
 S7::method(decision, SPRT) <- function(test, ...) {
   test@state$decision
 }
 
-#' @export
 S7::method(print, SPRT) <- function(x, ...) {
   cat("Sequential Probability Ratio Test\n")
   cat("Number of observations:", x@state$n, "\n")
@@ -178,7 +174,7 @@ S7::method(print, SPRT) <- function(x, ...) {
   cat("Decision boundaries: [", round(x@lower_threshold, 4), ",", 
       round(x@upper_threshold, 4), "]\n")
   cat("Decision:", decision(x), "\n")
-  cat("Error rates: α =", x@alpha, ", β =", x@beta, "\n")
+  cat("Error rates: \u03b1 =", x@alpha, ", \u03b2 =", x@beta, "\n")
   if (!is.null(x@stream)) {
     cat("Stream attached: Yes\n")
   } else {
@@ -187,7 +183,6 @@ S7::method(print, SPRT) <- function(x, ...) {
   invisible(x)
 }
 
-#' @export
 S7::method(value, SPRT) <- function(stat, n = 1L, ...) {
   # Return the most recent n LLR values
   if (length(stat@state$llr_history) == 0) {
@@ -196,12 +191,10 @@ S7::method(value, SPRT) <- function(stat, n = 1L, ...) {
   tail(stat@state$llr_history, n = n)
 }
 
-#' @export
 S7::method(n_obs, SPRT) <- function(stat, ...) {
   stat@state$n
 }
 
-#' @export
 S7::method(stopping_time, SPRT) <- function(test, ...) {
   test@state$stopping_time
 }

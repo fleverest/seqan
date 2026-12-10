@@ -8,6 +8,8 @@ get_length(source, ...)
 }
 \arguments{
 \item{source}{A Source object}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
 Integer length of data source

@@ -3,7 +3,8 @@
 #' @description
 #' A simple stat that counts the number of data points seen so far.
 #' 
-#' @field n Integer count of data points observed.
+#' @param stream Optional [Stream] to fetch data from; `NULL` to feed data
+#'   directly with `update(counter, new_x = data)`
 #' 
 #' @examples
 #' 
@@ -14,12 +15,10 @@
 #' @export
 Counter <- S7::new_class("Counter",
   parent = Stat,
-  properties = list(
-    state = S7::class_environment
-  ),
   constructor = function(stream = NULL) {
     state <- new.env(parent = emptyenv())
     state$n <- 0L
+    state$values <- integer(0)
     S7::new_object(
       S7::S7_object(),
       stream = stream,
@@ -29,15 +28,11 @@ Counter <- S7::new_class("Counter",
   }
 )
 
-#' @export
-S7::method(update, Counter) <- function(stat, new_x = NULL, ...) {
-  # If no new_x provided, fetch from stream
-  if (is.null(new_x)) {
-    if (is.null(stat@stream)) {
-      stop("You must provide `new_x` when no stream is available.")
-    }
-    new_x <- fetch(stat@stream)
-  }
+#' @rdname update.Stat
+#' @usage NULL
+S7::method(update, Counter) <- function(object, new_x = NULL, ...) {
+  stat <- object
+  new_x <- new_data(stat, new_x)
 
   new_len <- length(new_x)
 
@@ -51,7 +46,6 @@ S7::method(update, Counter) <- function(stat, new_x = NULL, ...) {
   invisible(stat)
 }
 
-#' @export
 S7::method(reset, Counter) <- function(object, ...) {
   # Reset count to zero
   object@state$n <- 0L
@@ -65,13 +59,11 @@ S7::method(reset, Counter) <- function(object, ...) {
   invisible(object)
 }
 
-#' @export
 S7::method(is_stopped, Counter) <- function(stat, ...) {
   # Counter never stops
   FALSE
 }
 
-#' @export
 S7::method(print, Counter) <- function(x, ...) {
   cat("Counter Statistic\n")
   cat("Number of observations:", x@state$n, "\n")
@@ -83,12 +75,10 @@ S7::method(print, Counter) <- function(x, ...) {
   invisible(x)
 }
 
-#' @export
 S7::method(value, Counter) <- function(stat, n = 1L, ...) {
   tail(stat@state$values, n = n)
 }
 
-#' @export
 S7::method(n_obs, Counter) <- function(stat, ...) {
   stat@state$n
 }

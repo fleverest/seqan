@@ -1,6 +1,11 @@
 
 # seqan
 
+<!-- badges: start -->
+
+[![R-CMD-check](https://github.com/fleverest/seqan/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/fleverest/seqan/actions/workflows/R-CMD-check.yaml)
+<!-- badges: end -->
+
 Tools for online sequential analysis in R.
 
 ## Installation
@@ -42,13 +47,13 @@ str(src)
 
     ## <seqan::VectorSource>
     ##  @ description: chr "Vector 'x'"
-    ##  @ x          : chr "x"
-    ##  @ env        :<environment: 0x55ad91287620>
+    ##  @ expr       : symbol x
+    ##  @ env        : <environment: R_GlobalEnv>
 
 ### Using a stream
 
 ``` r
-stream <- Stream(source = src, transform_record = function(x) x + 1)
+stream <- Stream(source = src, transform_records = function(x) x + 1)
 
 stream
 ```
@@ -56,10 +61,10 @@ stream
     ## <seqan::Stream>
     ##  @ source           : <seqan::VectorSource>
     ##  .. @ description: chr "Vector 'x'"
-    ##  .. @ x          : chr "x"
-    ##  .. @ env        :<environment: 0x55ad91287620> 
+    ##  .. @ expr       : symbol x
+    ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            :<environment: 0x55ad90b559d8>
+    ##  @ state            : <environment: 0x562e1441d0b8>
 
 ``` r
 as.list(stream@state)
@@ -95,10 +100,10 @@ stream
     ## <seqan::Stream>
     ##  @ source           : <seqan::VectorSource>
     ##  .. @ description: chr "Vector 'x'"
-    ##  .. @ x          : chr "x"
-    ##  .. @ env        :<environment: 0x55ad91287620> 
+    ##  .. @ expr       : symbol x
+    ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            :<environment: 0x55ad90b559d8>
+    ##  @ state            : <environment: 0x562e1441d0b8>
 
 ``` r
 as.list(stream@state)
@@ -115,16 +120,15 @@ counter <- Counter()
 counter
 ```
 
-    ## <seqan::Counter>
-    ##  @ stream     : NULL
-    ##  @ description: chr "Data point counter"
-    ##  @ state      :<environment: 0x55ad90f4e3b8>
+    ## Counter Statistic
+    ## Number of observations: 0 
+    ## Stream attached: No
 
 ``` r
 value(counter)
 ```
 
-    ## NULL
+    ## integer(0)
 
 ``` r
 update(counter, new_x = c(2, 1, 7))
@@ -132,10 +136,9 @@ update(counter, new_x = c(2, 1, 7))
 counter
 ```
 
-    ## <seqan::Counter>
-    ##  @ stream     : NULL
-    ##  @ description: chr "Data point counter"
-    ##  @ state      :<environment: 0x55ad90f4e3b8>
+    ## Counter Statistic
+    ## Number of observations: 3 
+    ## Stream attached: No
 
 ``` r
 value(counter)  # current value
@@ -202,15 +205,12 @@ str(counter)
     ## <seqan::Counter>
     ##  @ stream     : NULL
     ##  @ description: chr "Data point counter"
-    ##  @ state      :<environment: 0x55ad90f4e3b8>
+    ##  @ state      : <environment: 0x562e157aa5e0>
 
 ``` r
 as.list(counter@state)
 ```
 
-    ## $ns
-    ## integer(0)
-    ## 
     ## $values
     ## [1] 1 2 3
     ## 
@@ -227,16 +227,9 @@ counter2 <- Counter(stream)
 counter2
 ```
 
-    ## <seqan::Counter>
-    ##  @ stream     : <seqan::Stream>
-    ##  .. @ source           : <seqan::VectorSource>
-    ##  .. .. @ description: chr "Vector 'x'"
-    ##  .. .. @ x          : chr "x"
-    ##  .. .. @ env        :<environment: 0x55ad91287620> 
-    ##  .. @ transform_records: function (x)  
-    ##  .. @ state            :<environment: 0x55ad90b559d8> 
-    ##  @ description: chr "Data point counter"
-    ##  @ state      :<environment: 0x55ad908c1e38>
+    ## Counter Statistic
+    ## Number of observations: 0 
+    ## Stream attached: Yes
 
 ``` r
 update(counter2)
@@ -244,16 +237,9 @@ update(counter2)
 counter2
 ```
 
-    ## <seqan::Counter>
-    ##  @ stream     : <seqan::Stream>
-    ##  .. @ source           : <seqan::VectorSource>
-    ##  .. .. @ description: chr "Vector 'x'"
-    ##  .. .. @ x          : chr "x"
-    ##  .. .. @ env        :<environment: 0x55ad91287620> 
-    ##  .. @ transform_records: function (x)  
-    ##  .. @ state            :<environment: 0x55ad90b559d8> 
-    ##  @ description: chr "Data point counter"
-    ##  @ state      :<environment: 0x55ad908c1e38>
+    ## Counter Statistic
+    ## Number of observations: 7 
+    ## Stream attached: Yes
 
 ``` r
 value(counter2)
@@ -268,16 +254,9 @@ update(counter2)
 counter2
 ```
 
-    ## <seqan::Counter>
-    ##  @ stream     : <seqan::Stream>
-    ##  .. @ source           : <seqan::VectorSource>
-    ##  .. .. @ description: chr "Vector 'x'"
-    ##  .. .. @ x          : chr "x"
-    ##  .. .. @ env        :<environment: 0x55ad91287620> 
-    ##  .. @ transform_records: function (x)  
-    ##  .. @ state            :<environment: 0x55ad90b559d8> 
-    ##  @ description: chr "Data point counter"
-    ##  @ state      :<environment: 0x55ad908c1e38>
+    ## Counter Statistic
+    ## Number of observations: 9 
+    ## Stream attached: Yes
 
 ``` r
 value(counter2)

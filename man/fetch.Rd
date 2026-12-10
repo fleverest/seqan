@@ -8,6 +8,8 @@ fetch(stream, ...)
 }
 \arguments{
 \item{stream}{A Stream object}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
 Transformed records fetched from the stream's current position

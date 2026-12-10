@@ -6,6 +6,9 @@
 \usage{
 Source(description = character(0))
 }
+\arguments{
+\item{description}{A short description of the data source}
+}
 \description{
 Abstract base class for data sources. A Source provides a unified interface
 for accessing data from various backends (R objects, databases, files, APIs).

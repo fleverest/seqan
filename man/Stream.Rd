@@ -6,6 +6,13 @@
 \usage{
 Stream(source, current_idx = 1L, transform_records = identity)
 }
+\arguments{
+\item{source}{A \link{Source} object}
+
+\item{current_idx}{Position of the first record to fetch, 1-indexed}
+
+\item{transform_records}{Function applied to each batch of fetched records}
+}
 \description{
 Class for data streams. A Stream manages the flow of data from a Source to a
 Stat, maintaining state about position and optionally transforming records.
@@ -28,7 +35,7 @@ Concrete implementations must provide methods for:
 
 x <- c(0, 1, 0, 0, 1, 1)
 src <- VectorSource(x)
-stream <- Stream(source = src, transform_record = function(x) x + 1)
+stream <- Stream(source = src, transform_records = function(x) x + 1)
 fetch(stream) # Returns c(1, 2, 1, 1, 2, 2)
 fetch(stream) # Returns numeric(0) since no new data
 x <- c(x, 0, 1)

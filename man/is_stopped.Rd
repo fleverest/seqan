@@ -8,6 +8,8 @@ is_stopped(stat, ...)
 }
 \arguments{
 \item{stat}{A Stat object}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
 Logical indicating if stopping condition reached
