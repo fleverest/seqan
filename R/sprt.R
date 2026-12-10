@@ -94,23 +94,6 @@ S7::method(log_increments, SPRT) <- function(test, new_x, ...) {
   test@log_likelihood_ratio_fn(new_x)
 }
 
-#' @rdname update.Stat
-#' @usage NULL
-S7::method(update, SPRT) <- function(object, new_x = NULL, ...) {
-  was_stopped <- is_stopped(object)
-  if (was_stopped) {
-    message("SPRT has already stopped. Use reset() to restart.")
-  }
-
-  update_boundary_test(object, new_x)
-
-  if (!was_stopped && is_stopped(object)) {
-    message("SPRT stopping condition met.")
-  }
-
-  invisible(object)
-}
-
 S7::method(print, SPRT) <- function(x, ...) {
   cat("Sequential Probability Ratio Test\n")
   cat("Current LLR:", round(x@state$log_value, 4), "\n")
