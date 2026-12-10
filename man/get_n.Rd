@@ -12,9 +12,12 @@ get_n(source, from, n, ...)
 \item{from}{Starting position, 1-indexed}
 
 \item{n}{Number of records to retrieve}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
-Vector of records
+Vector of at most \code{n} records; empty if \code{from} is past the end of
+the source
 }
 \description{
 Get n records from source

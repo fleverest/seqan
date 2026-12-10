@@ -10,6 +10,14 @@ Test(
   state = new.env(parent = emptyenv())
 )
 }
+\arguments{
+\item{stream}{Optional \link{Stream} to fetch data from, \code{NULL} if data are fed
+directly}
+
+\item{description}{A short description of the procedure}
+
+\item{state}{Environment holding the procedure's mutable state}
+}
 \description{
 Abstract base class for sequential hypothesis tests. A Test extends Stat
 with decisions. A decision indicates whether to continue sampling, reject
@@ -19,7 +27,8 @@ the null hypothesis, or accept the null hypothesis.
 A Test provides additional generics and attributes specific to hypothesis
 testing, including:
 \itemize{
-\item \code{decision(test)}: Returns the current decision ("Continue", "Reject", "Accept")
+\item \code{decision(test)}: Returns the current decision (\code{"continue"},
+\code{"reject_H0"} or \code{"accept_H0"})
 \item Test-specific stopping rules based on evidence accumulation
 }
 

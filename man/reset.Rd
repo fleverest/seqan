@@ -8,6 +8,8 @@ reset(object, ...)
 }
 \arguments{
 \item{object}{A Stream or Stat object}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
 The object (invisibly), with state reset

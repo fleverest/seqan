@@ -6,13 +6,11 @@
 \usage{
 TextFileSource(filepath)
 }
-\description{
-Reads numeric data from a text file, one value per line. Efficiently reads
-only the lines needed rather than reading the entire file each time.
+\arguments{
+\item{filepath}{Character path to the file}
 }
-\section{Fields}{
-
-\describe{
-\item{\code{filepath}}{Character path to the file}
-}}
-
+\description{
+Reads numeric data from a text file, one value per line. Only the lines
+requested are parsed, rather than the entire file each time. A blank or
+non-numeric line is read as \code{NA}.
+}

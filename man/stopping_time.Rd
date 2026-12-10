@@ -8,6 +8,8 @@ stopping_time(test, ...)
 }
 \arguments{
 \item{test}{A Test object}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
 Integer giving the number of observations processed when the test

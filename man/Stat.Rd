@@ -10,6 +10,14 @@ Stat(
   state = new.env(parent = emptyenv())
 )
 }
+\arguments{
+\item{stream}{Optional \link{Stream} to fetch data from, \code{NULL} if data are fed
+directly}
+
+\item{description}{A short description of the procedure}
+
+\item{state}{Environment holding the procedure's mutable state}
+}
 \description{
 Abstract base class for sequential statistical procedures. A Stat (or Procedure/
 Analysis/Test) consumes data and produces sequential statistics, decisions,

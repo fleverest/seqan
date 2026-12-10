@@ -8,11 +8,13 @@ decision(test, ...)
 }
 \arguments{
 \item{test}{A Test object}
+
+\item{...}{Additional arguments passed to methods}
 }
 \value{
 Character string indicating the current decision:
-"Continue" (insufficient evidence), "Reject" (reject the null hypothesis),
-or "Accept" (accept the null hypothesis)
+\code{"continue"} (insufficient evidence), \code{"reject_H0"} (reject the null
+hypothesis), or \code{"accept_H0"} (accept the null hypothesis)
 }
 \description{
 Get the current test decision

@@ -6,6 +6,16 @@
 \usage{
 SPRT(log_likelihood_ratio_fn, alpha = 0.05, beta = 0.05, stream = NULL)
 }
+\arguments{
+\item{log_likelihood_ratio_fn}{Function that computes log(f1(x)/f0(x)) for a data point}
+
+\item{alpha}{Nominal Type I error rate (probability of rejecting H0 when true)}
+
+\item{beta}{Nominal Type II error rate (probability of accepting H0 when H1 is true)}
+
+\item{stream}{Optional \link{Stream} to fetch data from; \code{NULL} to feed data
+directly with \code{update(sprt, new_x = data)}}
+}
 \description{
 Implements Wald's Sequential Probability Ratio Test for testing between
 two simple hypotheses. The test continues until sufficient evidence is
@@ -27,21 +37,10 @@ Decision rules:
 }
 
 Where A = β/(1-α) and B = (1-β)/α for Type I error α and Type II error β.
+
+The decision boundaries log(A) and log(B) are stored in the
+\code{lower_threshold} and \code{upper_threshold} properties.
 }
-\section{Fields}{
-
-\describe{
-\item{\code{log_likelihood_ratio_fn}}{Function that computes log(f1(x)/f0(x)) for a data point}
-
-\item{\code{alpha}}{Nominal Type I error rate (probability of rejecting H0 when true)}
-
-\item{\code{beta}}{Nominal Type II error rate (probability of accepting H0 when H1 is true)}
-
-\item{\code{lower_threshold}}{Numeric Lower decision boundary log(A)}
-
-\item{\code{upper_threshold}}{Numeric Upper decision boundary log(B)}
-}}
-
 \examples{
 # Test if coin is fair (p=0.5) vs biased (p=0.7)
 # For Bernoulli data, LLR = log((p1/p0)^x * ((1-p1)/(1-p0))^(1-x))

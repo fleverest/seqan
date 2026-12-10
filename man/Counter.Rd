@@ -6,15 +6,13 @@
 \usage{
 Counter(stream = NULL)
 }
+\arguments{
+\item{stream}{Optional \link{Stream} to fetch data from; \code{NULL} to feed data
+directly with \code{update(counter, new_x = data)}}
+}
 \description{
 A simple stat that counts the number of data points seen so far.
 }
-\section{Fields}{
-
-\describe{
-\item{\code{n}}{Integer count of data points observed.}
-}}
-
 \examples{
 
 counter <- Counter()
