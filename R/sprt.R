@@ -1,4 +1,4 @@
-#' @include boundary_test.R
+#' @include threshold_test.R
 NULL
 
 #' Sequential Probability Ratio Test (SPRT)
@@ -57,7 +57,7 @@ NULL
 #' 
 #' @export
 SPRT <- S7::new_class("SPRT",
-  parent = BoundaryTest,
+  parent = ThresholdTest,
   properties = list(
     log_likelihood_ratio_fn = S7::class_function,
     alpha = S7::class_numeric,
@@ -85,7 +85,7 @@ SPRT <- S7::new_class("SPRT",
       upper_threshold = log((1 - beta) / alpha),
       stream = stream,
       description = "Sequential Probability Ratio Test",
-      state = boundary_state()
+      state = threshold_state()
     )
   }
 )
@@ -100,6 +100,6 @@ S7::method(print, SPRT) <- function(x, ...) {
   cat("Decision boundaries: [", round(x@lower_threshold, 4), ",",
       round(x@upper_threshold, 4), "]\n")
   cat("Error rates: \u03b1 =", x@alpha, ", \u03b2 =", x@beta, "\n")
-  print_boundary_test(x)
+  print_threshold_test(x)
   invisible(x)
 }

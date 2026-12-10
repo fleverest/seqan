@@ -1,4 +1,4 @@
-#' @include boundary_test.R
+#' @include threshold_test.R
 NULL
 
 #' E-process
@@ -101,7 +101,7 @@ NULL
 #'
 #' @export
 e_process <- S7::new_class("e_process",
-  parent = BoundaryTest,
+  parent = ThresholdTest,
   properties = list(
     e_variable = S7::new_union(NULL, S7::class_function),
     conditional = S7::new_union(NULL, S7::class_function),
@@ -131,7 +131,7 @@ e_process <- S7::new_class("e_process",
       upper_threshold = log(1 / alpha),
       stream = stream,
       description = "E-process",
-      state = boundary_state()
+      state = threshold_state()
     )
   }
 )
@@ -194,6 +194,6 @@ S7::method(print, e_process) <- function(x, ...) {
   cat("Current e-value:", format(exp(x@state$log_value), digits = 4), "\n")
   cat("Rejection threshold:", format(1 / x@alpha, digits = 4),
       "(alpha =", x@alpha, ")\n")
-  print_boundary_test(x)
+  print_threshold_test(x)
   invisible(x)
 }

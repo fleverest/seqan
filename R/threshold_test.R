@@ -1,15 +1,15 @@
 #' @include base_classes.R records.R
 NULL
 
-#' Boundary-Crossing Test Abstract Base Class
+#' Threshold Test Abstract Base Class
 #'
 #' @description
 #' Abstract base class for sequential tests that add up one log-scale increment
-#' per record and stop the first time the running total crosses a boundary.
+#' per record and stop the first time the running total crosses a threshold.
 #' [SPRT] and [e_process] are built on it.
 #'
 #' @details
-#' A BoundaryTest keeps a running total of the increments returned by
+#' A ThresholdTest keeps a running total of the increments returned by
 #' [log_increments()]. The first time the total is at or above
 #' `upper_threshold` the decision becomes `"reject_H0"`; the first time it is
 #' at or below a finite `lower_threshold` the decision becomes `"accept_H0"`.
@@ -25,12 +25,12 @@ NULL
 #' inherited.
 #'
 #' @inheritParams Stat
-#' @param lower_threshold Lower (accept) boundary on the log scale; `-Inf` for
+#' @param lower_threshold Lower (accept) threshold on the log scale; `-Inf` for
 #'   a test that can never accept the null hypothesis
-#' @param upper_threshold Upper (reject) boundary on the log scale
+#' @param upper_threshold Upper (reject) threshold on the log scale
 #'
 #' @export
-BoundaryTest <- S7::new_class("BoundaryTest",
+ThresholdTest <- S7::new_class("ThresholdTest",
   parent = Test,
   properties = list(
     lower_threshold = S7::class_numeric,
@@ -42,10 +42,10 @@ BoundaryTest <- S7::new_class("BoundaryTest",
 #' Log-scale increments for new records
 #'
 #' @description
-#' The extension point of [BoundaryTest]: how much each new record adds to the
+#' The extension point of [ThresholdTest]: how much each new record adds to the
 #' running total.
 #'
-#' @param test A BoundaryTest object
+#' @param test A ThresholdTest object
 #' @param new_x New records: a vector, or a matrix or data frame with one
 #'   record per row
 #' @param ... Additional arguments passed to methods
@@ -58,14 +58,14 @@ log_increments <- S7::new_generic(
   }
 )
 
-# The mutable state shared by all boundary tests.
-boundary_state <- function() {
+# The mutable state shared by all threshold tests.
+threshold_state <- function() {
   state <- new.env(parent = emptyenv())
-  reset_boundary_state(state)
+  reset_threshold_state(state)
   state
 }
 
-reset_boundary_state <- function(state) {
+reset_threshold_state <- function(state) {
   state$log_value <- 0 # Running total of the increments
   state$history <- numeric(0) # Running total after each record
   state$n <- 0L
@@ -107,11 +107,11 @@ check_increments <- function(increments, n_new, what = "increment") {
 
 #' @rdname update.Stat
 #' @usage NULL
-S7::method(update, BoundaryTest) <- function(object, new_x = NULL, ...) {
-  update_boundary_test(object, new_x)
+S7::method(update, ThresholdTest) <- function(object, new_x = NULL, ...) {
+  update_threshold_test(object, new_x)
 }
 
-update_boundary_test <- function(test, new_x = NULL) {
+update_threshold_test <- function(test, new_x = NULL) {
   state <- test@state
   was_stopped <- is_stopped(test)
 
@@ -144,8 +144,8 @@ update_boundary_test <- function(test, new_x = NULL) {
   invisible(test)
 }
 
-S7::method(reset, BoundaryTest) <- function(object, ...) {
-  reset_boundary_state(object@state)
+S7::method(reset, ThresholdTest) <- function(object, ...) {
+  reset_threshold_state(object@state)
 
   # Reset stream if attached
   if (!is.null(object@stream)) {
@@ -155,29 +155,29 @@ S7::method(reset, BoundaryTest) <- function(object, ...) {
   invisible(object)
 }
 
-S7::method(is_stopped, BoundaryTest) <- function(stat, ...) {
+S7::method(is_stopped, ThresholdTest) <- function(stat, ...) {
   decision(stat) != "continue"
 }
 
-S7::method(decision, BoundaryTest) <- function(test, ...) {
+S7::method(decision, ThresholdTest) <- function(test, ...) {
   test@state$decision
 }
 
-S7::method(stopping_time, BoundaryTest) <- function(test, ...) {
+S7::method(stopping_time, ThresholdTest) <- function(test, ...) {
   test@state$stopping_time
 }
 
-S7::method(n_obs, BoundaryTest) <- function(stat, ...) {
+S7::method(n_obs, ThresholdTest) <- function(stat, ...) {
   stat@state$n
 }
 
 # The running total after each of the most recent n records, on the log scale
-S7::method(value, BoundaryTest) <- function(stat, n = 1L, ...) {
+S7::method(value, ThresholdTest) <- function(stat, n = 1L, ...) {
   tail(stat@state$history, n = n)
 }
 
 # Shared lines of the print methods
-print_boundary_test <- function(x) {
+print_threshold_test <- function(x) {
   cat("Number of observations:", x@state$n, "\n")
   if (is_stopped(x)) cat("Stopping time:", x@state$stopping_time, "\n")
   cat("Decision:", decision(x), "\n")
