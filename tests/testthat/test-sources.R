@@ -76,3 +76,22 @@ test_that("sources agree on out-of-range requests", {
     expect_error(get_n(src, from = 1, n = 0), "'n'")
   }
 })
+
+test_that("TextFileSource counts lines without relying on a final newline", {
+  path <- withr::local_tempfile()
+  count <- function(text) {
+    writeBin(charToRaw(text), path)
+    get_length(TextFileSource(path))
+  }
+
+  expect_equal(count(""), 0)
+  expect_equal(count("1\n2\n3\n"), 3)
+  expect_equal(count("1\n2\n3"), 3)
+  expect_equal(count("1\n\n3\n"), 3)
+  expect_equal(count("1\r\n2\r\n"), 2)
+})
+
+test_that("line counting works across chunk boundaries", {
+  path <- withr::local_tempfile(lines = as.character(1:100))
+  expect_equal(count_lines(path, chunk_size = 7), 100)
+})

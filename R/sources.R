@@ -153,8 +153,29 @@ read_numeric_lines <- function(filepath, from, n_lines = -1L) {
   suppressWarnings(as.numeric(lines))
 }
 
+# Count the lines of a file by scanning it for newlines one chunk at a time, so
+# memory use doesn't grow with the file. A final line with no trailing newline
+# still counts.
+count_lines <- function(filepath, chunk_size = 2^20) {
+  con <- file(filepath, "rb")
+  on.exit(close(con))
+
+  newline <- as.raw(10L)
+  n_lines <- 0
+  last_byte <- newline
+  repeat {
+    chunk <- readBin(con, what = "raw", n = chunk_size)
+    if (length(chunk) == 0L) {
+      break
+    }
+    n_lines <- n_lines + sum(chunk == newline)
+    last_byte <- chunk[length(chunk)]
+  }
+  n_lines + (last_byte != newline)
+}
+
 S7::method(get_length, TextFileSource) <- function(source, ...) {
-  length(readLines(source@filepath))
+  count_lines(source@filepath)
 }
 
 S7::method(get_n, TextFileSource) <- function(source, from, n, ...) {
