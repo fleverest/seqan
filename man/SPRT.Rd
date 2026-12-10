@@ -7,7 +7,9 @@
 SPRT(log_likelihood_ratio_fn, alpha = 0.05, beta = 0.05, stream = NULL)
 }
 \arguments{
-\item{log_likelihood_ratio_fn}{Function that computes log(f1(x)/f0(x)) for a data point}
+\item{log_likelihood_ratio_fn}{Function that computes log(f1(x)/f0(x)) for
+each record of a batch. It is called once per batch, so it must be
+vectorised: given n records it returns n values.}
 
 \item{alpha}{Nominal Type I error rate (probability of rejecting H0 when true)}
 

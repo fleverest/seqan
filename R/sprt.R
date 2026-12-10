@@ -1,3 +1,6 @@
+#' @include boundary_test.R
+NULL
+
 #' Sequential Probability Ratio Test (SPRT)
 #'
 #' @description
@@ -20,7 +23,9 @@
 #' 
 #' Where A = β/(1-α) and B = (1-β)/α for Type I error α and Type II error β.
 #'
-#' @param log_likelihood_ratio_fn Function that computes log(f1(x)/f0(x)) for a data point
+#' @param log_likelihood_ratio_fn Function that computes log(f1(x)/f0(x)) for
+#'   each record of a batch. It is called once per batch, so it must be
+#'   vectorised: given n records it returns n values.
 #' @param alpha Nominal Type I error rate (probability of rejecting H0 when true)
 #' @param beta Nominal Type II error rate (probability of accepting H0 when H1 is true)
 #' @param stream Optional [Stream] to fetch data from; `NULL` to feed data
@@ -52,18 +57,16 @@
 #' 
 #' @export
 SPRT <- S7::new_class("SPRT",
-  parent = Test,
+  parent = BoundaryTest,
   properties = list(
     log_likelihood_ratio_fn = S7::class_function,
     alpha = S7::class_numeric,
-    beta = S7::class_numeric,
-    lower_threshold = S7::class_numeric,
-    upper_threshold = S7::class_numeric
+    beta = S7::class_numeric
   ),
   constructor = function(log_likelihood_ratio_fn,
-                        alpha = 0.05,
-                        beta = 0.05,
-                        stream = NULL) {
+                         alpha = 0.05,
+                         beta = 0.05,
+                         stream = NULL) {
     # Validate error rates
     if (alpha <= 0 || alpha >= 1) {
       stop("alpha must be between 0 and 1")
@@ -71,130 +74,49 @@ SPRT <- S7::new_class("SPRT",
     if (beta <= 0 || beta >= 1) {
       stop("beta must be between 0 and 1")
     }
-    
-    # Calculate decision thresholds
-    # A = β/(1-α), B = (1-β)/α
-    lower_threshold <- log(beta / (1 - alpha))
-    upper_threshold <- log((1 - beta) / alpha)
-    
-    # Initialize state
-    state <- new.env(parent = emptyenv())
-    state$llr <- 0  # Current log-likelihood ratio
-    state$llr_history <- numeric(0)  # History of LLR values
-    state$n <- 0L
-    state$stopping_time <- NA_integer_
-    state$decision <- "continue"
-    
+
     S7::new_object(
       S7::S7_object(),
       log_likelihood_ratio_fn = log_likelihood_ratio_fn,
       alpha = alpha,
       beta = beta,
-      lower_threshold = lower_threshold,
-      upper_threshold = upper_threshold,
+      # A = beta / (1 - alpha), B = (1 - beta) / alpha
+      lower_threshold = log(beta / (1 - alpha)),
+      upper_threshold = log((1 - beta) / alpha),
       stream = stream,
       description = "Sequential Probability Ratio Test",
-      state = state
+      state = boundary_state()
     )
   }
 )
 
+S7::method(log_increments, SPRT) <- function(test, new_x, ...) {
+  test@log_likelihood_ratio_fn(new_x)
+}
+
 #' @rdname update.Stat
 #' @usage NULL
 S7::method(update, SPRT) <- function(object, new_x = NULL, ...) {
-  stat <- object
-  was_stopped <- is_stopped(stat)
+  was_stopped <- is_stopped(object)
   if (was_stopped) {
     message("SPRT has already stopped. Use reset() to restart.")
   }
 
-  new_x <- new_data(stat, new_x)
+  update_boundary_test(object, new_x)
 
-  if (length(new_x) == 0) {
-    return(invisible(stat))
+  if (!was_stopped && is_stopped(object)) {
+    message("SPRT stopping condition met.")
   }
 
-  new_llrs <- vapply(new_x, stat@log_likelihood_ratio_fn, numeric(1))
-  new_cumulative_llrs <- cumsum(new_llrs) + stat@state$llr
-  old_n <- stat@state$n
-
-  stat@state$llr_history <- c(stat@state$llr_history, new_cumulative_llrs)
-  stat@state$llr <- stat@state$llr + sum(new_llrs)
-  stat@state$n <- stat@state$n + length(new_x)
-
-  if (!was_stopped) {
-    crossed <- which(
-      new_cumulative_llrs >= stat@upper_threshold |
-      new_cumulative_llrs <= stat@lower_threshold
-    )
-    if (length(crossed) > 0) {
-      first_crossing_llr <- new_cumulative_llrs[crossed[1]]
-      if (first_crossing_llr >= stat@upper_threshold) {
-        stat@state$decision <- "reject_H0"
-      } else {
-        stat@state$decision <- "accept_H0"
-      }
-      stat@state$stopping_time <- old_n + crossed[1]
-      message("SPRT stopping condition met.")
-    }
-  }
-
-  invisible(stat)
-}
-
-S7::method(reset, SPRT) <- function(object, ...) {
-  # Reset all state
-  object@state$llr <- 0
-  object@state$llr_history <- numeric(0)
-  object@state$n <- 0L
-  object@state$stopping_time <- NA_integer_
-  object@state$decision <- "continue"
-  
-  # Reset stream if attached
-  if (!is.null(object@stream)) {
-    reset(object@stream)
-  }
-  
   invisible(object)
-}
-
-S7::method(is_stopped, SPRT) <- function(stat, ...) {
-  decision(stat) != "continue"
-}
-
-S7::method(decision, SPRT) <- function(test, ...) {
-  test@state$decision
 }
 
 S7::method(print, SPRT) <- function(x, ...) {
   cat("Sequential Probability Ratio Test\n")
-  cat("Number of observations:", x@state$n, "\n")
-  if (is_stopped(x)) cat("Stopping time:", x@state$stopping_time, "\n")
-  cat("Current LLR:", round(x@state$llr, 4), "\n")
-  cat("Decision boundaries: [", round(x@lower_threshold, 4), ",", 
+  cat("Current LLR:", round(x@state$log_value, 4), "\n")
+  cat("Decision boundaries: [", round(x@lower_threshold, 4), ",",
       round(x@upper_threshold, 4), "]\n")
-  cat("Decision:", decision(x), "\n")
   cat("Error rates: \u03b1 =", x@alpha, ", \u03b2 =", x@beta, "\n")
-  if (!is.null(x@stream)) {
-    cat("Stream attached: Yes\n")
-  } else {
-    cat("Stream attached: No\n")
-  }
+  print_boundary_test(x)
   invisible(x)
-}
-
-S7::method(value, SPRT) <- function(stat, n = 1L, ...) {
-  # Return the most recent n LLR values
-  if (length(stat@state$llr_history) == 0) {
-    return(numeric(0))
-  }
-  tail(stat@state$llr_history, n = n)
-}
-
-S7::method(n_obs, SPRT) <- function(stat, ...) {
-  stat@state$n
-}
-
-S7::method(stopping_time, SPRT) <- function(test, ...) {
-  test@state$stopping_time
 }

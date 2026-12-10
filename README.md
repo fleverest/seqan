@@ -64,7 +64,7 @@ stream
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x562e1441d0b8>
+    ##  @ state            : <environment: 0x56414998ffb8>
 
 ``` r
 as.list(stream@state)
@@ -103,7 +103,7 @@ stream
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x562e1441d0b8>
+    ##  @ state            : <environment: 0x56414998ffb8>
 
 ``` r
 as.list(stream@state)
@@ -205,7 +205,7 @@ str(counter)
     ## <seqan::Counter>
     ##  @ stream     : NULL
     ##  @ description: chr "Data point counter"
-    ##  @ state      : <environment: 0x562e157aa5e0>
+    ##  @ state      : <environment: 0x56414b9e1030>
 
 ``` r
 as.list(counter@state)
@@ -263,6 +263,87 @@ value(counter2)
 ```
 
     ## [1] 9
+
+### Testing with an e-process
+
+An e-process multiplies together one e-value per record and rejects the
+null hypothesis the first time the product reaches `1 / alpha`. Here the
+null is a fair coin, and the e-variable is the likelihood ratio against
+`p = 0.7`.
+
+``` r
+lr <- function(x) ifelse(x == 1, 0.7, 0.3) / 0.5
+
+ep <- e_process(lr, alpha = 0.05)
+
+set.seed(1)
+flips <- rbinom(200, 1, 0.7)
+update(ep, new_x = flips[1:10])
+
+ep
+```
+
+    ## E-process
+    ## Current e-value: 2.277 
+    ## Rejection threshold: 20 (alpha = 0.05 )
+    ## Number of observations: 10 
+    ## Decision: continue 
+    ## Stream attached: No
+
+``` r
+value(ep)  # current e-value
+```
+
+    ## [1] 2.276932
+
+``` r
+update(ep, new_x = flips[11:200])
+
+ep
+```
+
+    ## E-process
+    ## Current e-value: 2576597 
+    ## Rejection threshold: 20 (alpha = 0.05 )
+    ## Number of observations: 200 
+    ## Stopping time: 32 
+    ## Decision: reject_H0 
+    ## Stream attached: No
+
+``` r
+stopping_time(ep)
+```
+
+    ## [1] 32
+
+The e-variable for each record can also be chosen from the records
+before it, with `conditional`. This covers alternatives learned from the
+past, as below, and nulls that depend on the past, such as sampling
+without replacement (see `?e_process`).
+
+``` r
+plug_in <- function(past) {
+  p_hat <- (sum(past) + 1) / (length(past) + 2)
+  function(x) ifelse(x == 1, p_hat, 1 - p_hat) / 0.5
+}
+
+ep2 <- e_process(conditional = plug_in, alpha = 0.05)
+update(ep2, new_x = flips)
+
+ep2
+```
+
+    ## E-process
+    ## Current e-value: 220688 
+    ## Rejection threshold: 20 (alpha = 0.05 )
+    ## Number of observations: 200 
+    ## Stopping time: 58 
+    ## Decision: reject_H0 
+    ## Stream attached: No
+
+Any function from a batch of records to e-values will do, including the
+e-variables built by the [ripr](https://github.com/fleverest/ripr)
+package, whose records are the rows of a matrix of counts.
 
 ## Acknowledgements
 

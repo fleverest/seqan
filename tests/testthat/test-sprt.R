@@ -78,3 +78,20 @@ test_that("SPRT reset clears the test and rewinds its stream", {
   quiet_update(sprt)
   expect_equal(stopping_time(sprt), 9)
 })
+
+test_that("SPRT needs a vectorised log-likelihood ratio", {
+  not_vectorised <- function(x) if (x[1] == 1) log(1.4) else log(0.6)
+  expect_error(
+    update(SPRT(not_vectorised), new_x = c(1, 0, 1)),
+    "vectorised"
+  )
+})
+
+test_that("SPRT is absorbed by an infinite log-likelihood ratio", {
+  sprt <- SPRT(function(x) c(0.1, Inf, -Inf)[x])
+  quiet_update(sprt, new_x = c(1, 2, 3, 1))
+
+  expect_equal(value(sprt, Inf), c(0.1, Inf, Inf, Inf))
+  expect_equal(decision(sprt), "reject_H0")
+  expect_equal(stopping_time(sprt), 2)
+})
