@@ -97,7 +97,7 @@ S7::method(log_increments, SPRT) <- function(test, new_x, ...) {
 S7::method(print, SPRT) <- function(x, ...) {
   cat("Sequential Probability Ratio Test\n")
   cat("Current LLR:", round(x@state$log_value, 4), "\n")
-  cat("Decision boundaries: [", round(x@lower_threshold, 4), ",",
+  cat("Decision thresholds: [", round(x@lower_threshold, 4), ",",
       round(x@upper_threshold, 4), "]\n")
   cat("Error rates: \u03b1 =", x@alpha, ", \u03b2 =", x@beta, "\n")
   print_threshold_test(x)
