@@ -1,0 +1,21 @@
+{
+    "name": "seqan",
+    "image": "ghcr.io/fleverest/r-devcontainer:4.6.1",
+    "runArgs": [
+        "--userns=keep-id:uid=1000,gid=1000",
+        "--name=${localWorkspaceFolderBasename}",
+        "--cap-drop=ALL"
+    ],
+    "mounts": [
+        "source=dev-claude-config,target=/home/dev/.claude,type=volume",
+        "source=dev-renv-cache,target=/home/dev/.cache/R/renv,type=volume",
+        // Read-only directories
+        "source=${localWorkspaceFolder}/.devcontainer,target=${containerWorkspaceFolder}/.devcontainer,type=bind,readonly",
+        "source=${localWorkspaceFolder}/.claude,target=${containerWorkspaceFolder}/.claude,type=bind,readonly",
+        "source=${localWorkspaceFolder}/.git/hooks,target=${containerWorkspaceFolder}/.git/hooks,type=bind,readonly",
+        "source=${localWorkspaceFolder}/.git/config,target=${containerWorkspaceFolder}/.git/config,type=bind,readonly",
+        // SSH agent
+        "source=${localEnv:XDG_RUNTIME_DIR}/devcontainer-agent-${localWorkspaceFolderBasename},target=/ssh-agent-dir,type=bind,readonly"
+    ],
+    "initializeCommand": "~/.local/bin/devcontainer-host-init"
+}
