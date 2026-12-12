@@ -78,7 +78,7 @@ stream
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x55e9d212f368>
+    ##  @ state            : <environment: 0x564297f59368>
 
 ``` r
 as.list(stream@state)
@@ -117,7 +117,7 @@ stream
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x55e9d212f368>
+    ##  @ state            : <environment: 0x564297f59368>
 
 ``` r
 as.list(stream@state)
@@ -219,7 +219,7 @@ str(counter)
     ## <seqan::Counter>
     ##  @ stream     : NULL
     ##  @ description: chr "Data point counter"
-    ##  @ state      : <environment: 0x55e9d3bb6858>
+    ##  @ state      : <environment: 0x5642999e0858>
 
 ``` r
 as.list(counter@state)

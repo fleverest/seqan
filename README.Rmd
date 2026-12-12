@@ -160,7 +160,7 @@ show_path <- function(log_path, thresholds, stop_at = NA, ylab, col = "#2c6f9b")
   op <- par(mar = c(4, 4, 0.5, 0.5))
   on.exit(par(op))
   plot(
-    log_path, type = "s", col = col, lwd = 1.5,
+    log_path, type = "l", col = col, lwd = 1.5,
     ylim = range(log_path, thresholds), xlab = "Flips", ylab = ylab, las = 1
   )
   abline(h = thresholds, lty = 2, col = "grey40")
@@ -240,7 +240,7 @@ op <- par(mar = c(4, 5, 0.5, 0.5))
 shown <- 1:120
 paths <- cbind(value(fixed, Inf), value(learned, Inf))[shown, ]
 matplot(
-  paths, type = "s", log = "y", lty = 1, lwd = 1.5,
+  paths, type = "l", log = "y", lty = 1, lwd = 1.5,
   col = c("#2c6f9b", "#c96f5b"), xlab = "Flips", ylab = "", yaxt = "n"
 )
 ticks <- c(0.1, 1, 20, 1000, 1e5)
