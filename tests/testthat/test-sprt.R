@@ -71,7 +71,8 @@ test_that("SPRT reset clears the test and rewinds its stream", {
   expect_equal(decision(sprt), "continue")
   expect_identical(stopping_time(sprt), NA_integer_)
   expect_equal(n_obs(sprt), 0)
-  expect_identical(value(sprt), numeric(0))
+  expect_identical(value(sprt), 0)
+  expect_identical(value(sprt, Inf), numeric(0))
 
   update(sprt)
   expect_equal(stopping_time(sprt), 9)
@@ -98,4 +99,10 @@ test_that("SPRT updates silently", {
   sprt <- SPRT(llr_fn)
   expect_silent(update(sprt, new_x = rep(1, 9)))
   expect_silent(update(sprt, new_x = rep(1, 9)))
+})
+
+test_that("SPRT starts with a log-likelihood ratio of zero", {
+  sprt <- SPRT(llr_fn)
+  expect_identical(value(sprt), 0)
+  expect_identical(value(sprt, Inf), numeric(0))
 })

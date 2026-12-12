@@ -41,6 +41,10 @@ update the running total.
 The running total is absorbed by the first infinite value it takes: once it
 is \code{Inf} (or \code{-Inf}) it stays there, whatever comes later.
 
+The running total starts at zero, so \code{value(test)} is defined before any
+data. \code{value(test, n)} gives the totals after each of the last \code{n} records,
+so \code{value(test, Inf)} is the whole path, which is empty before any data.
+
 Concrete implementations must provide a method for
 \code{log_increments(test, new_x)}. Methods for \code{update()}, \code{reset()},
 \code{is_stopped()}, \code{decision()}, \code{stopping_time()}, \code{n_obs()} and \code{value()} are

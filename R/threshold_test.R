@@ -19,6 +19,10 @@ NULL
 #' The running total is absorbed by the first infinite value it takes: once it
 #' is `Inf` (or `-Inf`) it stays there, whatever comes later.
 #'
+#' The running total starts at zero, so `value(test)` is defined before any
+#' data. `value(test, n)` gives the totals after each of the last `n` records,
+#' so `value(test, Inf)` is the whole path, which is empty before any data.
+#'
 #' Concrete implementations must provide a method for
 #' `log_increments(test, new_x)`. Methods for `update()`, `reset()`,
 #' `is_stopped()`, `decision()`, `stopping_time()`, `n_obs()` and `value()` are
@@ -207,9 +211,15 @@ S7::method(n_obs, ThresholdTest) <- function(stat, ...) {
   stat@state$n
 }
 
-# The running total after each of the most recent n records, on the log scale
+# The running total on the log scale: the current one for n = 1, which is
+# defined (as zero) before any data, or the totals after each of the most
+# recent n records.
+log_values <- function(test, n = 1L) {
+  if (n == 1L) test@state$log_value else tail(test@state$history, n = n)
+}
+
 S7::method(value, ThresholdTest) <- function(stat, n = 1L, ...) {
-  tail(stat@state$history, n = n)
+  log_values(stat, n)
 }
 
 # Shared lines of the print methods

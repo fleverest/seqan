@@ -421,12 +421,8 @@ next_batch <- function(ep) {
 }
 
 S7::method(value, e_process) <- function(stat, n = 1L, log = FALSE, ...) {
-  # The current value is defined before any data: an e-process starts at 1
-  log_values <- if (n == 1L) {
-    stat@state$log_value
-  } else {
-    tail(stat@state$history, n = n)
-  }
+  # On the natural scale by default, so an e-process starts at 1
+  log_values <- log_values(stat, n)
   if (log) log_values else exp(log_values)
 }
 
