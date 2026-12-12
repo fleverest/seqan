@@ -198,7 +198,8 @@ test_that("reset clears an e_process, including the past it has seen", {
   expect_equal(decision(ep), "continue")
   expect_identical(stopping_time(ep), NA_integer_)
   expect_equal(n_obs(ep), 0)
-  expect_identical(value(ep), numeric(0))
+  expect_identical(value(ep), 1)
+  expect_identical(value(ep, Inf), numeric(0))
 
   update(ep, new_x = 7)
   expect_equal(seen[[3]], numeric(0))
@@ -253,4 +254,16 @@ test_that("a failed update leaves the e_process unchanged", {
   expect_equal(value(ep, Inf), c(2, 4))
   update(ep, new_x = 3)
   expect_equal(value(ep, Inf), c(2, 4, 8))
+})
+
+test_that("an e_process starts at 1", {
+  ep <- e_process(lr)
+  expect_identical(value(ep), 1)
+  expect_identical(value(ep, log = TRUE), 0)
+  expect_identical(value(ep, Inf), numeric(0))
+  expect_identical(value(ep, 3), numeric(0))
+
+  # The current value and the end of the path agree once there are data
+  update(ep, new_x = c(1, 0))
+  expect_equal(value(ep), utils::tail(value(ep, Inf), 1))
 })

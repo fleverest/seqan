@@ -157,14 +157,14 @@ test_that("conditional sees the current value and carried data mid-update", {
   values <- numeric(0)
   carried <- list()
   spy <- function(ep) {
-    values[length(values) + 1L] <<- value(ep, log = TRUE)[1]
+    values[length(values) + 1L] <<- value(ep, log = TRUE)
     carried[length(carried) + 1L] <<- list(last_batch(ep)$data)
     batch(function(x) 3, size = 2, data = length(values))
   }
   ep <- e_process(conditional = spy)
   update(ep, new_x = 1:7)
 
-  expect_equal(values, c(NA, log(3), 2 * log(3), 3 * log(3)))
+  expect_equal(values, c(0, log(3), 2 * log(3), 3 * log(3)))
   expect_equal(carried, list(NULL, 1L, 2L, 3L))
 })
 
@@ -229,7 +229,7 @@ test_that("reset clears batches and pending observations", {
   expect_null(outcomes(ep))
   expect_equal(n_pending(ep), 0)
   expect_equal(nrow(batches(ep)), 0)
-  expect_identical(value(ep), numeric(0))
+  expect_identical(value(ep), 1)
 
   update(ep, new_x = c(1, 1))
   expect_equal(value(ep, Inf), c(1, 2))

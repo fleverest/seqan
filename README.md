@@ -78,7 +78,7 @@ stream
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x55d1be5155c8>
+    ##  @ state            : <environment: 0x55e9d212f368>
 
 ``` r
 as.list(stream@state)
@@ -117,7 +117,7 @@ stream
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x55d1be5155c8>
+    ##  @ state            : <environment: 0x55e9d212f368>
 
 ``` r
 as.list(stream@state)
@@ -219,7 +219,7 @@ str(counter)
     ## <seqan::Counter>
     ##  @ stream     : NULL
     ##  @ description: chr "Data point counter"
-    ##  @ state      : <environment: 0x55d1bffc3f98>
+    ##  @ state      : <environment: 0x55e9d3bb6858>
 
 ``` r
 as.list(counter@state)
@@ -558,8 +558,7 @@ adaptive <- function(ep) {
 
   # Expected log-wealth gained per flip, if the estimate is right
   growth <- p_hat * log(2 * p_hat) + (1 - p_hat) * log(2 * (1 - p_hat))
-  wealth <- if (length(past) == 0) 1 else value(ep)
-  still_needed <- log(1 / ep@alpha) - log(wealth)
+  still_needed <- log(1 / ep@alpha) - value(ep, log = TRUE)
   size <- if (length(past) == 0) 8 else ceiling(max(still_needed, 1) / growth)
   size <- min(max(size, 4), 64)
 

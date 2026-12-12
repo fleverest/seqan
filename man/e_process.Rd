@@ -56,7 +56,9 @@ An infinite e-value (an outcome that is impossible under the null) makes the
 e-process infinite from then on.
 
 \code{value()} returns the e-process itself; use \code{value(ep, log = TRUE)} for its
-logarithm.
+logarithm. An e-process starts at 1, so that is its value before any data.
+\code{value(ep, n)} gives the values after each of the last \code{n} observations, so
+\code{value(ep, Inf)} is the whole path, which is empty before any data.
 }
 \section{Batches}{
 

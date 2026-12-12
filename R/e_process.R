@@ -38,7 +38,9 @@ NULL
 #' e-process infinite from then on.
 #'
 #' `value()` returns the e-process itself; use `value(ep, log = TRUE)` for its
-#' logarithm.
+#' logarithm. An e-process starts at 1, so that is its value before any data.
+#' `value(ep, n)` gives the values after each of the last `n` observations, so
+#' `value(ep, Inf)` is the whole path, which is empty before any data.
 #'
 #' @section Batches:
 #' An e-variable wrapped in [batch()] gives one e-value for several
@@ -419,7 +421,12 @@ next_batch <- function(ep) {
 }
 
 S7::method(value, e_process) <- function(stat, n = 1L, log = FALSE, ...) {
-  log_values <- tail(stat@state$history, n = n)
+  # The current value is defined before any data: an e-process starts at 1
+  log_values <- if (n == 1L) {
+    stat@state$log_value
+  } else {
+    tail(stat@state$history, n = n)
+  }
   if (log) log_values else exp(log_values)
 }
 

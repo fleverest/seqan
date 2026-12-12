@@ -345,8 +345,7 @@ adaptive <- function(ep) {
 
   # Expected log-wealth gained per flip, if the estimate is right
   growth <- p_hat * log(2 * p_hat) + (1 - p_hat) * log(2 * (1 - p_hat))
-  wealth <- if (length(past) == 0) 1 else value(ep)
-  still_needed <- log(1 / ep@alpha) - log(wealth)
+  still_needed <- log(1 / ep@alpha) - value(ep, log = TRUE)
   size <- if (length(past) == 0) 8 else ceiling(max(still_needed, 1) / growth)
   size <- min(max(size, 4), 64)
 
