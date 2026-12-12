@@ -7,7 +7,7 @@
 decision(test, ...)
 }
 \arguments{
-\item{test}{A Test object}
+\item{test}{A sequential_test object}
 
 \item{...}{Additional arguments passed to methods}
 }

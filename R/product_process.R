@@ -1,51 +1,55 @@
 #' @include threshold_test.R batch.R
 NULL
 
-#' E-process
+#' Product process
 #'
 #' @description
-#' A sequential test built from e-variables. Each record contributes an
-#' e-value, the e-process is their running product, and the null hypothesis is
-#' rejected the first time the product reaches `1 / alpha`. By Ville's
-#' inequality this has Type I error at most `alpha`, however long sampling
-#' continues.
+#' The running product of one factor per record (or per batch of records),
+#' with a sequential test that rejects the null hypothesis the first time the
+#' product reaches `1 / alpha`.
+#'
+#' Its main use is as an e-process. When every factor is an e-variable given
+#' what came before it, the product is an e-process (a test supermartingale),
+#' and by Ville's inequality rejecting at `1 / alpha` has Type I error at most
+#' `alpha`, however long sampling continues.
 #'
 #' @details
-#' Give exactly one of `e_variable` and `conditional`:
+#' seqan only computes the product. It cannot check that the factors it is
+#' given are e-variables, so whether a product process is an e-process, and
+#' whether the test has the guarantee above, is up to you.
 #'
-#' - `e_variable` uses the same e-variable throughout. This is valid when it is
-#'   an e-variable for each record given the records before it, as it is for
+#' Give exactly one of `factor` and `conditional`:
+#'
+#' - `factor` uses the same factor throughout. For an e-process it must be an
+#'   e-variable for each record given the records before it, as it is for
 #'   independent and identically distributed records.
-#' - `conditional` chooses each e-variable from what has happened so far. It is
-#'   called with the e-process itself, and must return an e-variable that is
-#'   valid conditionally on the observations already scored. Use it when the
-#'   alternative is learned from the past, when the null for the next
-#'   observation depends on the past (e.g. sampling without replacement), when
-#'   the batch size is chosen as you go, or any mix of these.
+#' - `conditional` chooses each factor from what has happened so far. It is
+#'   called with the process itself. For an e-process it must return an
+#'   e-variable that is valid conditionally on the observations already scored.
+#'   Use it when the alternative is learned from the past, when the null for
+#'   the next observation depends on the past (e.g. sampling without
+#'   replacement), when the batch size is chosen as you go, or any mix of
+#'   these.
 #'
-#' seqan cannot check that what it is given really is an e-variable: the
-#' guarantee is only as good as that assumption.
+#' Factors must be non-negative. The product is accumulated on the log scale.
+#' If a factor is an S7 object with a function-valued `log_f` property (as the
+#' random variables of the ripr package are), that is used to get log factors
+#' directly; otherwise the log of its values is taken.
 #'
-#' The product is accumulated on the log scale. If an e-variable is an S7
-#' object with a function-valued `log_f` property (as the random variables of
-#' the ripr package are), that is used to get log e-values directly; otherwise
-#' the log of its e-values is taken.
-#'
-#' An e-process can reject the null hypothesis but never accept it, so its
+#' The test can reject the null hypothesis but never accept it, so its
 #' [decision()] is `"continue"` or `"reject_H0"`. After rejection the decision
-#' and stopping time are frozen, but further data still update the e-process.
-#' An infinite e-value (an outcome that is impossible under the null) makes the
-#' e-process infinite from then on.
+#' and stopping time are frozen, but further data still update the product.
+#' An infinite factor (for an e-variable, an outcome that is impossible under
+#' the null) makes the product infinite from then on.
 #'
-#' `value()` returns the e-process itself; use `value(ep, log = TRUE)` for its
-#' logarithm. An e-process starts at 1, so that is its value before any data.
+#' `value()` returns the product; use `value(ep, log = TRUE)` for its
+#' logarithm. The product starts at 1, so that is its value before any data.
 #' `value(ep, n)` gives the values after each of the last `n` observations, so
 #' `value(ep, Inf)` is the whole path, which is empty before any data.
 #'
 #' @section Batches:
-#' An e-variable wrapped in [batch()] gives one e-value for several
-#' observations. The e-process then holds observations back until the batch is
-#' complete:
+#' A factor wrapped in [batch()] gives one value for several observations. The
+#' process then holds observations back until the batch is complete:
 #'
 #' - The history has one entry per observation received. It changes only at the
 #'   observation that completes a batch and repeats the previous value in
@@ -57,38 +61,40 @@ NULL
 #'
 #' @section Writing a conditional function:
 #' `conditional` is called once for each batch (or each record, when it returns
-#' a plain e-variable), before any of that batch's observations are scored. It
-#' receives the e-process, from which it can read:
+#' a plain factor), before any of that batch's observations are scored. It
+#' receives the process, from which it can read:
 #'
 #' - [outcomes()]: the observations scored so far. Observations still waiting
 #'   for their batch are never shown.
-#' - `value(ep)` or `value(ep, log = TRUE)`: the e-process so far.
-#' - [last_batch()] and [batches()]: the size, e-value and stored `data` of the
+#' - `value(ep)` or `value(ep, log = TRUE)`: the product so far.
+#' - [last_batch()] and [batches()]: the size, factor and stored `data` of the
 #'   completed batches.
 #' - Its properties, such as `ep@alpha`.
 #'
-#' It returns either a plain e-variable, for a single record, or a [batch()],
-#' which fixes how many observations the next e-value will be based on and can
+#' It returns either a plain factor, for a single record, or a [batch()],
+#' which fixes how many observations the next factor will be based on and can
 #' carry `data` forward to later calls. [next_batch()] asks for this choice
 #' ahead of the data, for instance to find out how many observations to
 #' collect next.
 #'
-#' @param e_variable A function mapping a batch of records to their e-values,
-#'   one per record, or a [batch()]. A batch of records is a vector, or a
-#'   matrix or data frame with one record per row.
-#' @param alpha Type I error rate. The null hypothesis is rejected when the
-#'   e-process reaches `1 / alpha`.
-#' @param conditional A function of the e-process returning the e-variable (or
+#' @param factor A function mapping a batch of records to their factors, one
+#'   per record, or a [batch()]. A batch of records is a vector, or a matrix or
+#'   data frame with one record per row.
+#' @param alpha Type I error rate when the process is an e-process. The null
+#'   hypothesis is rejected when the product reaches `1 / alpha`.
+#' @param conditional A function of the process returning the factor (or
 #'   [batch()]) to use next. See the sections below.
-#' @param stream Optional [Stream] to fetch data from; `NULL` to feed data
+#' @param stream Optional [stream] to fetch data from; `NULL` to feed data
 #'   directly with `update(ep, new_x = data)`
+#'
+#' @aliases e_process
 #'
 #' @examples
 #' # A fixed e-variable (i.i.d. data).
 #' # H0: a coin is fair. The likelihood ratio against p = 0.7 is an e-variable.
 #' lr <- function(x) ifelse(x == 1, 0.7, 0.3) / 0.5
 #'
-#' ep <- e_process(lr, alpha = 0.05)
+#' ep <- product_process(lr, alpha = 0.05)
 #' set.seed(1)
 #' update(ep, new_x = rbinom(200, 1, 0.7))
 #' decision(ep)
@@ -103,7 +109,7 @@ NULL
 #'   function(x) ifelse(x == 1, p_hat, 1 - p_hat) / 0.5
 #' }
 #'
-#' ep <- e_process(conditional = plug_in, alpha = 0.05)
+#' ep <- product_process(conditional = plug_in, alpha = 0.05)
 #' set.seed(1)
 #' update(ep, new_x = rbinom(200, 1, 0.7))
 #' decision(ep)
@@ -124,7 +130,7 @@ NULL
 #'   function(x) ifelse(x == 1, p_alt / p_null, (1 - p_alt) / (1 - p_null))
 #' }
 #'
-#' ep <- e_process(conditional = urn, alpha = 0.05)
+#' ep <- product_process(conditional = urn, alpha = 0.05)
 #' set.seed(1)
 #' update(ep, new_x = sample(rep(c(1, 0), c(60, 40))))
 #' decision(ep)
@@ -148,31 +154,31 @@ NULL
 #'   )
 #' }
 #'
-#' ep <- e_process(conditional = doubling, alpha = 0.05)
+#' ep <- product_process(conditional = doubling, alpha = 0.05)
 #' next_batch(ep)$size  # how many flips the first e-value needs
 #' set.seed(1)
 #' update(ep, new_x = rbinom(100, 1, 0.7))
-#' batches(ep)[c("size", "n", "e_value", "value")]
+#' batches(ep)[c("size", "n", "factor", "value")]
 #' n_pending(ep)
 #'
 #' @export
-e_process <- S7::new_class("e_process",
-  parent = ThresholdTest,
+product_process <- S7::new_class("product_process",
+  parent = threshold_test,
   properties = list(
-    e_variable = S7::new_union(NULL, S7::class_function, batch),
+    factor = S7::new_union(NULL, S7::class_function, batch),
     conditional = S7::new_union(NULL, S7::class_function),
     alpha = S7::class_numeric
   ),
-  constructor = function(e_variable = NULL,
+  constructor = function(factor = NULL,
                          alpha = 0.05,
                          conditional = NULL,
                          stream = NULL) {
-    if (is.null(e_variable) == is.null(conditional)) {
-      stop("Provide exactly one of `e_variable` and `conditional`.")
+    if (is.null(factor) == is.null(conditional)) {
+      stop("Provide exactly one of `factor` and `conditional`.")
     }
-    if (!is.null(e_variable) && !is.function(e_variable) &&
-          !S7::S7_inherits(e_variable, batch)) {
-      stop("`e_variable` must be a function or a batch().")
+    if (!is.null(factor) && !is.function(factor) &&
+          !S7::S7_inherits(factor, batch)) {
+      stop("`factor` must be a function or a batch().")
     }
     if (!is.null(conditional) && !is.function(conditional)) {
       stop("`conditional` must be a function.")
@@ -184,57 +190,57 @@ e_process <- S7::new_class("e_process",
 
     S7::new_object(
       S7::S7_object(),
-      e_variable = e_variable,
+      factor = factor,
       conditional = conditional,
       alpha = alpha,
       lower_threshold = -Inf,
       upper_threshold = log(1 / alpha),
       stream = stream,
-      description = "E-process",
+      description = "Product process",
       state = threshold_state()
     )
   }
 )
 
-# A function giving log e-values for a batch of records, from an e-variable:
-# its own log form if it offers one, otherwise the log of its e-values.
-log_e_variable <- function(e_variable) {
-  if (!is.function(e_variable)) {
-    stop("An e-variable must be a function of a batch of records.",
+# A function giving log factors for a batch of records, from a factor: its
+# own log form if it offers one, otherwise the log of its values.
+log_factor <- function(factor) {
+  if (!is.function(factor)) {
+    stop("A factor must be a function of a batch of records.",
          call. = FALSE)
   }
-  if (S7::S7_inherits(e_variable) && S7::prop_exists(e_variable, "log_f")) {
-    log_f <- S7::prop(e_variable, "log_f")
+  if (S7::S7_inherits(factor) && S7::prop_exists(factor, "log_f")) {
+    log_f <- S7::prop(factor, "log_f")
     if (is.function(log_f)) {
       return(log_f)
     }
   }
   function(x) {
-    e_values <- e_variable(x)
+    e_values <- factor(x)
     if (is.numeric(e_values) && any(e_values < 0, na.rm = TRUE)) {
-      stop("E-values must be non-negative.", call. = FALSE)
+      stop("Factors must be non-negative.", call. = FALSE)
     }
     log(e_values)
   }
 }
 
-# Does this e-process score records one batch at a time, in order? Not when it
-# has a plain e-variable, which can score every record of an update at once.
-is_sequential <- function(ep) {
-  !is.null(ep@conditional) || S7::S7_inherits(ep@e_variable, batch)
+# Does this process score records one batch at a time, in order? Not when it
+# has a plain factor, which can score every record of an update at once.
+is_sequential <- function(process) {
+  !is.null(process@conditional) || S7::S7_inherits(process@factor, batch)
 }
 
-S7::method(log_increments, e_process) <- function(test, new_x, ...) {
-  increments <- log_e_variable(test@e_variable)(new_x)
-  check_increments(increments, n_records(new_x), what = "e-value")
+S7::method(log_increments, product_process) <- function(test, new_x, ...) {
+  increments <- log_factor(test@factor)(new_x)
+  check_increments(increments, n_records(new_x), what = "factor")
   increments
 }
 
 # The batch to fill next, choosing it if that has not been done yet.
-current_batch <- function(ep) {
-  state <- ep@state
+current_batch <- function(process) {
+  state <- process@state
   if (is.null(state$current)) {
-    chosen <- if (is.null(ep@conditional)) ep@e_variable else ep@conditional(ep)
+    chosen <- if (is.null(process@conditional)) process@factor else process@conditional(process)
     if (is.function(chosen) && !S7::S7_inherits(chosen, batch)) {
       chosen <- batch(chosen, size = 1L)
     }
@@ -246,7 +252,7 @@ current_batch <- function(ep) {
   state$current
 }
 
-S7::method(consume, e_process) <- function(test, new_x, ...) {
+S7::method(consume, product_process) <- function(test, new_x, ...) {
   if (!is_sequential(test)) {
     increments <- log_increments(test, new_x)
     return(record_increments(test, increments))
@@ -256,7 +262,7 @@ S7::method(consume, e_process) <- function(test, new_x, ...) {
   state$records <- bind_records(state$records, new_x)
   n_total <- n_records(state$records)
 
-  # The next e-variable is only chosen once there is something for it to score
+  # The next factor is only chosen once there is something for it to score
   while (state$n_scored < n_total) {
     chosen <- current_batch(test)
     last <- state$n_scored + chosen@size
@@ -264,17 +270,17 @@ S7::method(consume, e_process) <- function(test, new_x, ...) {
       break
     }
     scored <- take_records(state$records, (state$n_scored + 1L):last)
-    increment <- log_e_variable(chosen@e_variable)(scored)
+    increment <- log_factor(chosen@factor)(scored)
     if (!is.numeric(increment) || length(increment) != 1L) {
       stop(
         sprintf(
-          "An e-variable must give one e-value for its batch, not %d.",
+          "A factor must give one value for its batch, not %d.",
           length(increment)
         ),
         call. = FALSE
       )
     }
-    check_increments(increment, 1L, what = "e-value")
+    check_increments(increment, 1L, what = "factor")
 
     # The observations before the last one in the batch change nothing
     record_increments(test, c(numeric(last - state$n - 1L), increment))
@@ -283,7 +289,7 @@ S7::method(consume, e_process) <- function(test, new_x, ...) {
     state$batches[[length(state$batches) + 1L]] <- list(
       size = chosen@size,
       n = last,
-      log_e_value = increment,
+      log_factor = increment,
       log_value = state$log_value,
       data = chosen@data
     )
@@ -293,18 +299,18 @@ S7::method(consume, e_process) <- function(test, new_x, ...) {
   record_increments(test, numeric(n_total - state$n))
 }
 
-check_e_process <- function(ep) {
-  if (!S7::S7_inherits(ep, e_process)) {
-    stop("`ep` must be an e_process.", call. = FALSE)
+check_product_process <- function(process) {
+  if (!S7::S7_inherits(process, product_process)) {
+    stop("`process` must be a product_process.", call. = FALSE)
   }
-  invisible(ep)
+  invisible(process)
 }
 
-#' Inspect an e-process
+#' Inspect a product process
 #'
 #' @description
-#' What an [e_process] has seen and done so far. These are mainly for use
-#' inside a `conditional` function, which chooses the next e-variable from
+#' What a [product_process] has seen and done so far. These are mainly for use
+#' inside a `conditional` function, which chooses the next factor from
 #' them.
 #'
 #' - `outcomes()`: the observations scored so far.
@@ -315,9 +321,9 @@ check_e_process <- function(ep) {
 #' - `next_batch()`: the batch that will be scored next.
 #'
 #' @details
-#' `outcomes()` and the batch log are kept only when the e-process works
+#' `outcomes()` and the batch log are kept only when the process works
 #' through its records in order, that is when it was built with `conditional`
-#' or a [batch()]. With a plain `e_variable` nothing is kept, `outcomes()` is
+#' or a [batch()]. With a plain `factor` nothing is kept, `outcomes()` is
 #' `NULL` and `batches()` is empty.
 #'
 #' The next batch is normally chosen when its first observation arrives.
@@ -325,14 +331,14 @@ check_e_process <- function(ep) {
 #' choice is then kept, so `conditional` is still called only once for each
 #' batch.
 #'
-#' @param ep An [e_process].
+#' @param process A [product_process].
 #' @return
 #' - `outcomes()`: a vector, or a matrix or data frame with one observation
 #'   per row; `NULL` if no data have been received.
 #' - `n_pending()`: an integer.
 #' - `batches()`: a data frame with one row per completed batch: its `size`,
-#'   the number of observations `n` scored once it completed, its `e_value`,
-#'   the `value` of the e-process after it, and a list column `data` holding
+#'   the number of observations `n` scored once it completed, its `factor`,
+#'   the `value` of the product after it, and a list column `data` holding
 #'   what was stored with [batch()].
 #' - `last_batch()`: the last row of `batches()` as a list, or `NULL` if no
 #'   batch has completed.
@@ -342,60 +348,60 @@ check_e_process <- function(ep) {
 #' heads_in_ten <- function(x) {
 #'   dbinom(sum(x), 10, 0.7) / dbinom(sum(x), 10, 0.5)
 #' }
-#' ep <- e_process(batch(heads_in_ten, size = 10))
+#' ep <- product_process(batch(heads_in_ten, size = 10))
 #' set.seed(1)
 #' update(ep, new_x = rbinom(25, 1, 0.7))
 #'
 #' outcomes(ep)
 #' n_pending(ep)
 #' batches(ep)
-#' last_batch(ep)$e_value
+#' last_batch(ep)$factor
 #' next_batch(ep)$size
 #'
-#' @name e_process_state
+#' @name product_process_state
 NULL
 
-#' @rdname e_process_state
+#' @rdname product_process_state
 #' @export
-outcomes <- function(ep) {
-  check_e_process(ep)
-  state <- ep@state
+outcomes <- function(process) {
+  check_product_process(process)
+  state <- process@state
   if (is.null(state$records)) {
     return(NULL)
   }
   take_records(state$records, seq_len(state$n_scored))
 }
 
-#' @rdname e_process_state
+#' @rdname product_process_state
 #' @export
-n_pending <- function(ep) {
-  check_e_process(ep)
-  n_records(ep@state$records) - ep@state$n_scored
+n_pending <- function(process) {
+  check_product_process(process)
+  n_records(process@state$records) - process@state$n_scored
 }
 
-#' @rdname e_process_state
+#' @rdname product_process_state
 #' @export
-batches <- function(ep) {
-  check_e_process(ep)
-  log <- ep@state$batches
+batches <- function(process) {
+  check_product_process(process)
+  log <- process@state$batches
   field <- function(name, type) {
     vapply(log, function(b) b[[name]], type)
   }
   out <- data.frame(
     size = field("size", integer(1)),
     n = field("n", integer(1)),
-    e_value = exp(field("log_e_value", numeric(1))),
+    factor = exp(field("log_factor", numeric(1))),
     value = exp(field("log_value", numeric(1)))
   )
   out$data <- lapply(log, function(b) b$data)
   out
 }
 
-#' @rdname e_process_state
+#' @rdname product_process_state
 #' @export
-last_batch <- function(ep) {
-  check_e_process(ep)
-  log <- ep@state$batches
+last_batch <- function(process) {
+  check_product_process(process)
+  log <- process@state$batches
   if (length(log) == 0L) {
     return(NULL)
   }
@@ -403,32 +409,32 @@ last_batch <- function(ep) {
   list(
     size = last$size,
     n = last$n,
-    e_value = exp(last$log_e_value),
+    factor = exp(last$log_factor),
     value = exp(last$log_value),
     data = last$data
   )
 }
 
-#' @rdname e_process_state
+#' @rdname product_process_state
 #' @export
-next_batch <- function(ep) {
-  check_e_process(ep)
-  if (!is_sequential(ep)) {
+next_batch <- function(process) {
+  check_product_process(process)
+  if (!is_sequential(process)) {
     return(list(size = 1L, data = NULL))
   }
-  chosen <- current_batch(ep)
+  chosen <- current_batch(process)
   list(size = chosen@size, data = chosen@data)
 }
 
-S7::method(value, e_process) <- function(stat, n = 1L, log = FALSE, ...) {
-  # On the natural scale by default, so an e-process starts at 1
-  log_values <- log_values(stat, n)
+S7::method(value, product_process) <- function(process, n = 1L, log = FALSE, ...) {
+  # On the natural scale by default, so the product starts at 1
+  log_values <- log_values(process, n)
   if (log) log_values else exp(log_values)
 }
 
-S7::method(print, e_process) <- function(x, ...) {
-  cat("E-process\n")
-  cat("Current e-value:", format(exp(x@state$log_value), digits = 4), "\n")
+S7::method(print, product_process) <- function(x, ...) {
+  cat("Product process\n")
+  cat("Current value:", format(exp(x@state$log_value), digits = 4), "\n")
   cat("Rejection threshold:", format(1 / x@alpha, digits = 4),
       "(alpha =", x@alpha, ")\n")
   print_threshold_test(x)

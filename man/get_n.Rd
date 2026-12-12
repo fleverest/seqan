@@ -7,7 +7,7 @@
 get_n(source, from, n, ...)
 }
 \arguments{
-\item{source}{A Source object}
+\item{source}{A data_source object}
 
 \item{from}{Starting position, 1-indexed}
 

@@ -7,7 +7,7 @@
 get_length(source, ...)
 }
 \arguments{
-\item{source}{A Source object}
+\item{source}{A data_source object}
 
 \item{...}{Additional arguments passed to methods}
 }

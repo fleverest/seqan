@@ -6,10 +6,10 @@ NULL
 #' @description
 #' Abstract base class for sequential tests that add up one log-scale increment
 #' per record and stop the first time the running total crosses a threshold.
-#' [SPRT] and [e_process] are built on it.
+#' [sprt] and [product_process] are built on it.
 #'
 #' @details
-#' A ThresholdTest keeps a running total of the increments returned by
+#' A threshold_test keeps a running total of the increments returned by
 #' [log_increments()]. The first time the total is at or above
 #' `upper_threshold` the decision becomes `"reject_H0"`; the first time it is
 #' at or below a finite `lower_threshold` the decision becomes `"accept_H0"`.
@@ -28,14 +28,14 @@ NULL
 #' `is_stopped()`, `decision()`, `stopping_time()`, `n_obs()` and `value()` are
 #' inherited.
 #'
-#' @inheritParams Stat
+#' @inheritParams process
 #' @param lower_threshold Lower (accept) threshold on the log scale; `-Inf` for
 #'   a test that can never accept the null hypothesis
 #' @param upper_threshold Upper (reject) threshold on the log scale
 #'
 #' @export
-ThresholdTest <- S7::new_class("ThresholdTest",
-  parent = Test,
+threshold_test <- S7::new_class("threshold_test",
+  parent = sequential_test,
   properties = list(
     lower_threshold = S7::class_numeric,
     upper_threshold = S7::class_numeric
@@ -46,10 +46,10 @@ ThresholdTest <- S7::new_class("ThresholdTest",
 #' Log-scale increments for new records
 #'
 #' @description
-#' The extension point of [ThresholdTest]: how much each new record adds to the
+#' The extension point of [threshold_test]: how much each new record adds to the
 #' running total.
 #'
-#' @param test A ThresholdTest object
+#' @param test A threshold_test object
 #' @param new_x New records: a vector, or a matrix or data frame with one
 #'   record per row
 #' @param ... Additional arguments passed to methods
@@ -75,7 +75,7 @@ reset_threshold_state <- function(state) {
   state$n <- 0L
   state$stopping_time <- NA_integer_
   state$decision <- "continue"
-  # Used only by tests that score records in batches (see e_process)
+  # Used only by tests that score records in batches (see product_process)
   state$records <- NULL # Every record received, scored or not
   state$n_scored <- 0L # How many of them belong to completed batches
   state$current <- NULL # The batch now being filled
@@ -113,9 +113,9 @@ check_increments <- function(increments, n_new, what = "increment") {
   invisible(increments)
 }
 
-#' @rdname update.Stat
+#' @rdname update.process
 #' @usage NULL
-S7::method(update, ThresholdTest) <- function(object, new_x = NULL, ...) {
+S7::method(update, threshold_test) <- function(object, new_x = NULL, ...) {
   update_threshold_test(object, new_x)
 }
 
@@ -149,7 +149,7 @@ consume <- S7::new_generic("consume", "test", function(test, new_x, ...) {
   S7::S7_dispatch()
 })
 
-S7::method(consume, ThresholdTest) <- function(test, new_x, ...) {
+S7::method(consume, threshold_test) <- function(test, new_x, ...) {
   increments <- log_increments(test, new_x)
   check_increments(increments, n_records(new_x))
   record_increments(test, increments)
@@ -184,7 +184,7 @@ record_increments <- function(test, increments) {
   invisible(test)
 }
 
-S7::method(reset, ThresholdTest) <- function(object, ...) {
+S7::method(reset, threshold_test) <- function(object, ...) {
   reset_threshold_state(object@state)
 
   # Reset stream if attached
@@ -195,20 +195,20 @@ S7::method(reset, ThresholdTest) <- function(object, ...) {
   invisible(object)
 }
 
-S7::method(is_stopped, ThresholdTest) <- function(stat, ...) {
-  decision(stat) != "continue"
+S7::method(is_stopped, threshold_test) <- function(process, ...) {
+  decision(process) != "continue"
 }
 
-S7::method(decision, ThresholdTest) <- function(test, ...) {
+S7::method(decision, threshold_test) <- function(test, ...) {
   test@state$decision
 }
 
-S7::method(stopping_time, ThresholdTest) <- function(test, ...) {
+S7::method(stopping_time, threshold_test) <- function(test, ...) {
   test@state$stopping_time
 }
 
-S7::method(n_obs, ThresholdTest) <- function(stat, ...) {
-  stat@state$n
+S7::method(n_obs, threshold_test) <- function(process, ...) {
+  process@state$n
 }
 
 # The running total on the log scale: the current one for n = 1, which is
@@ -218,8 +218,8 @@ log_values <- function(test, n = 1L) {
   if (n == 1L) test@state$log_value else tail(test@state$history, n = n)
 }
 
-S7::method(value, ThresholdTest) <- function(stat, n = 1L, ...) {
-  log_values(stat, n)
+S7::method(value, threshold_test) <- function(process, n = 1L, ...) {
+  log_values(process, n)
 }
 
 # Shared lines of the print methods

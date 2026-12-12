@@ -22,9 +22,9 @@ building block:
 
 - a **source** says where the data live (a vector, a file),
 - a **stream** keeps track of how much of a source has been read, and
-- a **statistic** is updated with new data, fed to it directly or fetched from
+- a **process** is updated with new data, fed to it directly or fetched from
   a stream. Sequential **tests**, which can stop once they reach a decision,
-  are statistics too.
+  are processes too.
 
 ## Installation
 
@@ -33,16 +33,16 @@ building block:
 remotes::install_github("fleverest/seqan")
 ```
 
-## Sources, streams and statistics
+## Sources, streams and processes
 
-These examples involve no testing: they show how data reach a statistic, using
+These examples involve no testing: they show how data reach a process, using
 the simplest one there is, a counter.
 
 ### Using a local vector as a data source
 
 ```{r}
 x <- c(4, 2, 1, 5, 3)
-src <- VectorSource(x)
+src <- vector_source(x)
 
 get_n(src, 1, 3)
 get_rest(src, 3)
@@ -55,74 +55,74 @@ str(src)
 ### Using a stream
 
 ```{r}
-stream <- Stream(source = src, transform_records = function(x) x + 1)
+s <- stream(source = src, transform_records = function(x) x + 1)
 
-stream
-as.list(stream@state)
+s
+as.list(s@state)
 
-fetch(stream)
-fetch(stream)
+fetch(s)
+fetch(s)
 
 x <- c(x, c(8, 5))
 
-fetch(stream)
+fetch(s)
 
-stream
-as.list(stream@state)
+s
+as.list(s@state)
 ```
 
 ### Using a simple statistic, with no data source
 
 ```{r}
-counter <- Counter()
+n_seen <- counter()
 
-counter
-value(counter)
+n_seen
+value(n_seen)
 
-update(counter, new_x = c(2, 1, 7))
+update(n_seen, new_x = c(2, 1, 7))
 
-counter
-value(counter)  # current value
-value(counter, Inf)  # history of all values
+n_seen
+value(n_seen)  # current value
+value(n_seen, Inf)  # history of all values
 
-update(counter, new_x = c(-1, 5, 3))
-value(counter)
-value(counter, Inf)
+update(n_seen, new_x = c(-1, 5, 3))
+value(n_seen)
+value(n_seen, Inf)
 
-is_stopped(counter)  # always FALSE, since no stopping rule
+is_stopped(n_seen)  # always FALSE, since no stopping rule
 
-reset(counter)
-value(counter)
-value(counter, Inf)
+reset(n_seen)
+value(n_seen)
+value(n_seen, Inf)
 
-update(counter, new_x = c(1, 3, 2))
-value(counter)
-value(counter, Inf)
+update(n_seen, new_x = c(1, 3, 2))
+value(n_seen)
+value(n_seen, Inf)
 
 # Peek inside...
-str(counter)
-as.list(counter@state)
+str(n_seen)
+as.list(n_seen@state)
 ```
 
 ### Using a simple statistic, with a local data source
 
 ```{r}
-reset(stream)
+reset(s)
 
-counter2 <- Counter(stream)
+n_seen2 <- counter(s)
 
-counter2
+n_seen2
 
-update(counter2)
+update(n_seen2)
 
-counter2
-value(counter2)
+n_seen2
+value(n_seen2)
 
 x <- c(x, c(8, 9))
-update(counter2)
+update(n_seen2)
 
-counter2
-value(counter2)
+n_seen2
+value(n_seen2)
 ```
 
 ## Sequential tests
@@ -142,17 +142,17 @@ below it accepts the null.
 ```{r}
 llr <- function(x) ifelse(x == 1, log(0.7 / 0.5), log(0.3 / 0.5))
 
-sprt <- SPRT(llr, alpha = 0.05, beta = 0.05)
+test <- sprt(llr, alpha = 0.05, beta = 0.05)
 
 set.seed(37)
 flips <- rbinom(300, 1, 0.7)  # the coin really is biased
-update(sprt, new_x = flips[1:10])
+update(test, new_x = flips[1:10])
 
-sprt
+test
 
-update(sprt, new_x = flips[11:60])
+update(test, new_x = flips[11:60])
 
-sprt
+test
 ```
 
 ```{r sprt-path, echo = FALSE, fig.height = 3.5, fig.alt = "The SPRT's log-likelihood ratio after each flip, rising until it crosses the upper threshold."}
@@ -167,8 +167,8 @@ show_path <- function(log_path, thresholds, stop_at = NA, ylab, col = "#2c6f9b")
   if (!is.na(stop_at)) points(stop_at, log_path[stop_at], pch = 19, col = col)
 }
 show_path(
-  value(sprt, Inf), c(sprt@lower_threshold, sprt@upper_threshold),
-  stopping_time(sprt), ylab = "Log-likelihood ratio"
+  value(test, Inf), c(test@lower_threshold, test@upper_threshold),
+  stopping_time(test), ylab = "Log-likelihood ratio"
 )
 ```
 
@@ -185,12 +185,17 @@ the null at level `alpha` once your wealth reaches `1 / alpha`.
 
 Staking 40% of your wealth on heads multiplies it by 1.4 when heads comes up
 and by 0.6 when tails does. That multiplier is the *e-value* of the flip, and
-the function giving it is the *e-variable*:
+the function giving it is the *e-variable*.
+
+In seqan this is a `product_process()`: the running product of one factor per
+flip. seqan only does the multiplying. When each factor is an e-variable given
+the flips before it, as here, the product is an e-process, and that is what
+makes the test valid:
 
 ```{r}
 stake_40 <- function(x) ifelse(x == 1, 1.4, 0.6)
 
-fixed <- e_process(stake_40, alpha = 0.05)
+fixed <- product_process(stake_40, alpha = 0.05)
 update(fixed, new_x = flips[1:10])
 
 fixed
@@ -226,7 +231,7 @@ plug_in <- function(ep) {
   function(x) ifelse(x == 1, 2 * p_hat, 2 * (1 - p_hat))
 }
 
-learned <- e_process(conditional = plug_in, alpha = 0.05)
+learned <- product_process(conditional = plug_in, alpha = 0.05)
 update(learned, new_x = flips)
 
 learned
@@ -266,11 +271,11 @@ plug-in bettor pays a price for learning it, but would win against any bias,
 in either direction:
 
 ```{r}
-tails_heavy <- e_process(conditional = plug_in, alpha = 0.05)
+tails_heavy <- product_process(conditional = plug_in, alpha = 0.05)
 update(tails_heavy, new_x = 1 - flips)
 stopping_time(tails_heavy)
 
-unlucky <- e_process(stake_40, alpha = 0.05)
+unlucky <- product_process(stake_40, alpha = 0.05)
 update(unlucky, new_x = 1 - flips)
 decision(unlucky)
 value(unlucky)
@@ -300,7 +305,7 @@ urn <- function(ep, n_balls = 100, red_null = 50, red_alt = 60) {
 
 draws <- sample(rep(c(1, 0), c(60, 40)))  # the urn really has 60 red balls
 
-ep <- e_process(conditional = urn, alpha = 0.05)
+ep <- product_process(conditional = urn, alpha = 0.05)
 update(ep, new_x = draws)
 
 ep
@@ -320,7 +325,7 @@ Here each e-value is the likelihood ratio of the number of heads in ten flips.
 ```{r}
 heads_in_ten <- function(x) dbinom(sum(x), 10, 0.7) / dbinom(sum(x), 10, 0.5)
 
-batched <- e_process(batch(heads_in_ten, size = 10), alpha = 0.05)
+batched <- product_process(batch(heads_in_ten, size = 10), alpha = 0.05)
 update(batched, new_x = flips[1:25])
 
 batched
@@ -356,13 +361,13 @@ adaptive <- function(ep) {
   )
 }
 
-sized <- e_process(conditional = adaptive, alpha = 0.05)
+sized <- product_process(conditional = adaptive, alpha = 0.05)
 next_batch(sized)$size  # how many flips to collect first
 
 update(sized, new_x = flips)
 
 stopping_time(sized)
-head(batches(sized)[c("size", "n", "e_value", "value")])
+head(batches(sized)[c("size", "n", "factor", "value")])
 ```
 
 Batching has a price: evidence only arrives when a batch completes, so this
@@ -376,7 +381,7 @@ An e-variable is any function from a batch of records to their e-values, and a
 record can be a row of a matrix as well as an element of a vector. The
 e-variables built by the [ripr](https://github.com/fleverest/ripr) package are
 functions of this kind, with one row of counts per batch of observations, so
-they can be passed to `e_process()` as they are.
+they can be passed to `product_process()` as they are.
 
 ## Acknowledgements
 

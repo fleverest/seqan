@@ -1,0 +1,84 @@
+#' Counter
+#'
+#' @description
+#' A simple process that counts the number of data points seen so far.
+#' 
+#' @param stream Optional [stream] to fetch data from; `NULL` to feed data
+#'   directly with `update(counter, new_x = data)`
+#' 
+#' @examples
+#' 
+#' n_seen <- counter()
+#' update(n_seen, new_x = c(1, 2, 3))
+#' value(n_seen)
+#' 
+#' @export
+counter <- S7::new_class("counter",
+  parent = process,
+  constructor = function(stream = NULL) {
+    state <- new.env(parent = emptyenv())
+    state$n <- 0L
+    state$values <- integer(0)
+    S7::new_object(
+      S7::S7_object(),
+      stream = stream,
+      description = "Data point counter",
+      state = state
+    )
+  }
+)
+
+#' @rdname update.process
+#' @usage NULL
+S7::method(update, counter) <- function(object, new_x = NULL, ...) {
+  process <- object
+  new_x <- new_data(process, new_x)
+
+  new_len <- length(new_x)
+
+  # Update statistics
+  process@state$values <- c(
+    process@state$values,
+    process@state$n + seq_len(new_len)
+  )
+  process@state$n <- process@state$n + new_len
+  
+  invisible(process)
+}
+
+S7::method(reset, counter) <- function(object, ...) {
+  # Reset count to zero
+  object@state$n <- 0L
+  object@state$values <- integer(0)
+  
+  # Reset stream if attached
+  if (!is.null(object@stream)) {
+    reset(object@stream)
+  }
+  
+  invisible(object)
+}
+
+S7::method(is_stopped, counter) <- function(process, ...) {
+  # counter never stops
+  FALSE
+}
+
+S7::method(print, counter) <- function(x, ...) {
+  cat("Counter\n")
+  cat("Number of observations:", x@state$n, "\n")
+  if (!is.null(x@stream)) {
+    cat("Stream attached: Yes\n")
+  } else {
+    cat("Stream attached: No\n")
+  }
+  invisible(x)
+}
+
+S7::method(value, counter) <- function(process, n = 1L, ...) {
+  tail(process@state$values, n = n)
+}
+
+S7::method(n_obs, counter) <- function(process, ...) {
+  process@state$n
+}

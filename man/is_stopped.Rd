@@ -4,10 +4,10 @@
 \alias{is_stopped}
 \title{Check if procedure has stopped}
 \usage{
-is_stopped(stat, ...)
+is_stopped(process, ...)
 }
 \arguments{
-\item{stat}{A Stat object}
+\item{process}{A process object}
 
 \item{...}{Additional arguments passed to methods}
 }

@@ -7,7 +7,7 @@
 fetch(stream, ...)
 }
 \arguments{
-\item{stream}{A Stream object}
+\item{stream}{A stream object}
 
 \item{...}{Additional arguments passed to methods}
 }
