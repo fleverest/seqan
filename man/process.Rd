@@ -14,33 +14,32 @@ process(
 \item{stream}{Optional \link{stream} to fetch data from, \code{NULL} if data are fed
 directly}
 
-\item{description}{A short description of the procedure}
+\item{description}{A short description of the process}
 
-\item{state}{Environment holding the procedure's mutable state}
+\item{state}{Environment holding the process's mutable state}
 }
 \description{
 Abstract base class for sequential statistics: processes whose value is
-updated as data arrive. A process consumes data and
-produces sequential statistics, decisions,
-or estimates.
+updated as data arrive, such as a count, a running mean or a running
+product.
 }
 \details{
-A process can operate in two modes:
+A process can be fed in two ways:
 \enumerate{
-\item Direct data feed: User calls \code{update(process, new_x = data)}
-\item Stream-based: the process has an associated stream, user calls \code{update(process)}
+\item Directly: call \code{update(process, new_x = data)}
+\item From a stream: give the process a \link{stream} and call \code{update(process)}
 }
 
 Concrete implementations must provide methods for:
 \itemize{
 \item \code{update(process, ...)}: Update internal state with new data
 \item \code{reset(process)}: Reset to initial state
-\item \code{is_stopped(process)}: Check if procedure has reached a stopping condition
+\item \code{value(process, n)}: The current value, or the values after each of the
+last \code{n} observations
+\item \code{n_obs(process)}: The number of observations seen
 }
 
-Common attributes across implementations:
-\itemize{
-\item decision/result: Current state of the analysis
-\item history: Record of sequential statistics over time
-}
+A process on its own never stops. Pair it with a \link{stopping_rule} to freeze
+it at a stopping time (\code{\link[=stopped]{stopped()}}) or to test a hypothesis
+(\code{\link[=sequential_test]{sequential_test()}}).
 }

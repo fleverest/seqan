@@ -59,11 +59,6 @@ S7::method(reset, counter) <- function(object, ...) {
   invisible(object)
 }
 
-S7::method(is_stopped, counter) <- function(process, ...) {
-  # counter never stops
-  FALSE
-}
-
 S7::method(print, counter) <- function(x, ...) {
   cat("Counter\n")
   cat("Number of observations:", x@state$n, "\n")
@@ -76,6 +71,10 @@ S7::method(print, counter) <- function(x, ...) {
 }
 
 S7::method(value, counter) <- function(process, n = 1L, ...) {
+  # The count so far, which is zero before any data
+  if (n == 1L) {
+    return(process@state$n)
+  }
   tail(process@state$values, n = n)
 }
 

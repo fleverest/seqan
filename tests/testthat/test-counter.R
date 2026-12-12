@@ -1,9 +1,9 @@
-test_that("counter has an empty history before any update", {
+test_that("counter starts at zero with an empty history", {
   n_seen <- counter()
 
-  expect_identical(value(n_seen), integer(0))
+  expect_identical(value(n_seen), 0L)
+  expect_identical(value(n_seen, Inf), integer(0))
   expect_identical(n_obs(n_seen), 0L)
-  expect_false(is_stopped(n_seen))
 })
 
 test_that("counter counts directly fed data", {
@@ -16,7 +16,8 @@ test_that("counter counts directly fed data", {
   expect_equal(n_obs(n_seen), 5)
 
   reset(n_seen)
-  expect_identical(value(n_seen), integer(0))
+  expect_identical(value(n_seen), 0L)
+  expect_identical(value(n_seen, Inf), integer(0))
   expect_identical(n_obs(n_seen), 0L)
 })
 

@@ -18,30 +18,36 @@ vectorised: given n records it returns n values.}
 \item{stream}{Optional \link{stream} to fetch data from; \code{NULL} to feed data
 directly with \code{update(test, new_x = data)}}
 }
+\value{
+A \code{\link[=sequential_test]{sequential_test()}}.
+}
 \description{
-Implements Wald's Sequential Probability Ratio Test for testing between
-two simple hypotheses. The test continues until sufficient evidence is
-collected to accept one hypothesis or the other.
+Wald's Sequential Probability Ratio Test for testing between two simple
+hypotheses. The test continues until there is enough evidence to accept
+one hypothesis or the other.
 }
 \details{
-The SPRT tests H0: θ = θ0 vs H1: θ = θ1 by computing the log-likelihood
-ratio statistic:
+The SPRT tests H0: θ = θ0 vs H1: θ = θ1 by following the likelihood ratio
 
-LLR = sum(log(f1(x_i) / f0(x_i)))
+LR = prod(f1(x_i) / f0(x_i))
 
 where f0 and f1 are the likelihood functions under H0 and H1.
 
 Decision rules:
 \itemize{
-\item If LLR >= log(B), reject H0 (accept H1)
-\item If LLR <= log(A), accept H0 (reject H1)
+\item If LR >= B, reject H0 (accept H1)
+\item If LR <= A, accept H0 (reject H1)
 \item Otherwise, continue sampling
 }
 
 Where A = β/(1-α) and B = (1-β)/α for Type I error α and Type II error β.
 
-The decision boundaries log(A) and log(B) are stored in the
-\code{lower_threshold} and \code{upper_threshold} properties.
+\code{sprt()} is a shorthand. It returns the \code{\link[=sequential_test]{sequential_test()}} that watches the
+\code{\link[=product_process]{product_process()}} of the likelihood ratios, with \code{reject = above(B)} and
+\code{accept = below(A)}.
+
+\code{value(test)} is the likelihood ratio, and \code{value(test, log = TRUE)} the
+log-likelihood ratio.
 }
 \examples{
 # Test if coin is fair (p=0.5) vs biased (p=0.7)
@@ -58,7 +64,7 @@ test <- sprt(log_likelihood_ratio_fn = llr_fn, alpha = 0.05, beta = 0.05)
 set.seed(123)
 data <- rbinom(100, 1, 0.7)  # True p = 0.7
 update(test, new_x = data)
-value(test)  # Current LLR
+value(test, log = TRUE)  # Current LLR
 decision(test)  # Check decision
 is_stopped(test)  # Check if decision made
 stopping_time(test)  # Check when decision was made

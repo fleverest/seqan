@@ -5,15 +5,12 @@
 \alias{e_process}
 \title{Product process}
 \usage{
-product_process(factor = NULL, alpha = 0.05, conditional = NULL, stream = NULL)
+product_process(factor = NULL, conditional = NULL, stream = NULL)
 }
 \arguments{
 \item{factor}{A function mapping a batch of records to their factors, one
 per record, or a \code{\link[=batch]{batch()}}. A batch of records is a vector, or a matrix or
 data frame with one record per row.}
-
-\item{alpha}{Type I error rate when the process is an e-process. The null
-hypothesis is rejected when the product reaches \code{1 / alpha}.}
 
 \item{conditional}{A function of the process returning the factor (or
 \code{\link[=batch]{batch()}}) to use next. See the sections below.}
@@ -22,19 +19,18 @@ hypothesis is rejected when the product reaches \code{1 / alpha}.}
 directly with \code{update(ep, new_x = data)}}
 }
 \description{
-The running product of one factor per record (or per batch of records),
-with a sequential test that rejects the null hypothesis the first time the
-product reaches \code{1 / alpha}.
+The running product of one factor per record (or per batch of records).
 
 Its main use is as an e-process. When every factor is an e-variable given
-what came before it, the product is an e-process (a test supermartingale),
-and by Ville's inequality rejecting at \code{1 / alpha} has Type I error at most
-\code{alpha}, however long sampling continues.
+what came before it, the product is an e-process (a test supermartingale).
+By Ville's inequality, rejecting the null hypothesis the first time it
+reaches \code{1 / alpha} then has Type I error at most \code{alpha}, however long
+sampling continues: \code{sequential_test(ep, reject = above(1 / alpha))}.
 }
 \details{
 seqan only computes the product. It cannot check that the factors it is
 given are e-variables, so whether a product process is an e-process, and
-whether the test has the guarantee above, is up to you.
+whether a test built on it has the guarantee above, is up to you.
 
 Give exactly one of \code{factor} and \code{conditional}:
 \itemize{
@@ -55,11 +51,11 @@ If a factor is an S7 object with a function-valued \code{log_f} property (as the
 random variables of the ripr package are), that is used to get log factors
 directly; otherwise the log of its values is taken.
 
-The test can reject the null hypothesis but never accept it, so its
-\code{\link[=decision]{decision()}} is \code{"continue"} or \code{"reject_H0"}. After rejection the decision
-and stopping time are frozen, but further data still update the product.
-An infinite factor (for an e-variable, an outcome that is impossible under
-the null) makes the product infinite from then on.
+A product process knows nothing about tests or error rates, and never
+stops: it can always be given more data. The first infinite value it takes
+is absorbing, so an infinite factor (for an e-variable, an outcome that is
+impossible under the null) makes the product infinite from then on, and a
+zero factor makes it zero from then on.
 
 \code{value()} returns the product; use \code{value(ep, log = TRUE)} for its
 logarithm. The product starts at 1, so that is its value before any data.
@@ -74,8 +70,8 @@ process then holds observations back until the batch is complete:
 \item The history has one entry per observation received. It changes only at the
 observation that completes a batch and repeats the previous value in
 between, because an incomplete batch carries no evidence.
-\item \code{stopping_time()} and \code{n_obs()} count observations, so a rejection is
-timed at the observation that completed the rejecting batch.
+\item \code{n_obs()} counts observations, so a stopping rule fires at the
+observation that completed the batch which triggered it.
 \item \code{\link[=n_pending]{n_pending()}} is the number of observations waiting for their batch, and
 \code{\link[=batches]{batches()}} lists the completed ones.
 }
@@ -92,7 +88,6 @@ for their batch are never shown.
 \item \code{value(ep)} or \code{value(ep, log = TRUE)}: the product so far.
 \item \code{\link[=last_batch]{last_batch()}} and \code{\link[=batches]{batches()}}: the size, factor and stored \code{data} of the
 completed batches.
-\item Its properties, such as \code{ep@alpha}.
 }
 
 It returns either a plain factor, for a single record, or a \code{\link[=batch]{batch()}},
@@ -100,18 +95,26 @@ which fixes how many observations the next factor will be based on and can
 carry \code{data} forward to later calls. \code{\link[=next_batch]{next_batch()}} asks for this choice
 ahead of the data, for instance to find out how many observations to
 collect next.
+
+The process does not know what it will be tested against. A conditional
+function that needs a threshold or an error rate, say to judge how much
+more data is needed, should take it from where the function was defined.
 }
 
 \examples{
 # A fixed e-variable (i.i.d. data).
-# H0: a coin is fair. The likelihood ratio against p = 0.7 is an e-variable.
+# H0: a coin is fair. The likelihood ratio against p = 0.7 is an e-variable,
+# so the product is an e-process, and rejecting at 1 / alpha is a level
+# alpha test.
 lr <- function(x) ifelse(x == 1, 0.7, 0.3) / 0.5
 
-ep <- product_process(lr, alpha = 0.05)
+ep <- product_process(lr)
+test <- sequential_test(ep, reject = above(1 / 0.05))
 set.seed(1)
 update(ep, new_x = rbinom(200, 1, 0.7))
-decision(ep)
-stopping_time(ep)
+value(ep)
+decision(test)
+stopping_time(test)
 
 # Choosing the alternative from the past (i.i.d. data).
 # H0: a coin is fair. The alternative for the next flip is the smoothed
@@ -122,11 +125,10 @@ plug_in <- function(ep) {
   function(x) ifelse(x == 1, p_hat, 1 - p_hat) / 0.5
 }
 
-ep <- product_process(conditional = plug_in, alpha = 0.05)
+ep <- product_process(conditional = plug_in)
 set.seed(1)
 update(ep, new_x = rbinom(200, 1, 0.7))
-decision(ep)
-stopping_time(ep)
+stopping_time(above(1 / 0.05), ep)
 
 # A null that changes with the past (sampling without replacement).
 # An urn holds 100 balls. H0: exactly 50 are red; the alternative says 60.
@@ -143,11 +145,9 @@ urn <- function(ep, n_balls = 100, red_null = 50, red_alt = 60) {
   function(x) ifelse(x == 1, p_alt / p_null, (1 - p_alt) / (1 - p_null))
 }
 
-ep <- product_process(conditional = urn, alpha = 0.05)
+ep <- product_process(conditional = urn)
 set.seed(1)
 update(ep, new_x = sample(rep(c(1, 0), c(60, 40))))
-decision(ep)
-stopping_time(ep)
 # Drawing a 51st red ball is impossible under the null, so the e-process
 # ends up infinite
 value(ep)
@@ -167,7 +167,7 @@ doubling <- function(ep) {
   )
 }
 
-ep <- product_process(conditional = doubling, alpha = 0.05)
+ep <- product_process(conditional = doubling)
 next_batch(ep)$size  # how many flips the first e-value needs
 set.seed(1)
 update(ep, new_x = rbinom(100, 1, 0.7))

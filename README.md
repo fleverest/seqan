@@ -10,14 +10,17 @@
 
 Tools for online sequential analysis in R.
 
-seqan is for analyses that are updated as data arrive. It has three
-kinds of building block:
+seqan is for analyses that are updated as data arrive. Data reach an
+analysis through three kinds of building block:
 
 - a **source** says where the data live (a vector, a file),
 - a **stream** keeps track of how much of a source has been read, and
 - a **process** is updated with new data, fed to it directly or fetched
-  from a stream. Sequential **tests**, which can stop once they reach a
-  decision, are processes too.
+  from a stream.
+
+On top of these, a **stopping rule** says when to stop watching a
+process, and a **sequential test** pairs a process with rules for
+rejecting or accepting a hypothesis.
 
 ## Installation
 
@@ -78,7 +81,7 @@ s
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x556a4ed586e0>
+    ##  @ state            : <environment: 0x5582b8d204c0>
 
 ``` r
 as.list(s@state)
@@ -117,7 +120,7 @@ s
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x556a4ed586e0>
+    ##  @ state            : <environment: 0x5582b8d204c0>
 
 ``` r
 as.list(s@state)
@@ -126,7 +129,7 @@ as.list(s@state)
     ## $current_idx
     ## [1] 8
 
-### Using a simple statistic, with no data source
+### Using a simple process, with no data source
 
 ``` r
 n_seen <- counter()
@@ -142,7 +145,7 @@ n_seen
 value(n_seen)
 ```
 
-    ## integer(0)
+    ## [1] 0
 
 ``` r
 update(n_seen, new_x = c(2, 1, 7))
@@ -180,17 +183,11 @@ value(n_seen, Inf)
     ## [1] 1 2 3 4 5 6
 
 ``` r
-is_stopped(n_seen)  # always FALSE, since no stopping rule
-```
-
-    ## [1] FALSE
-
-``` r
 reset(n_seen)
 value(n_seen)
 ```
 
-    ## integer(0)
+    ## [1] 0
 
 ``` r
 value(n_seen, Inf)
@@ -219,7 +216,7 @@ str(n_seen)
     ## <seqan::counter>
     ##  @ stream     : NULL
     ##  @ description: chr "Data point counter"
-    ##  @ state      : <environment: 0x556a507fde40>
+    ##  @ state      : <environment: 0x5582b6ffe978>
 
 ``` r
 as.list(n_seen@state)
@@ -231,7 +228,7 @@ as.list(n_seen@state)
     ## $n
     ## [1] 3
 
-### Using a simple statistic, with a local data source
+### Using a simple process, with a local data source
 
 ``` r
 reset(s)
@@ -280,57 +277,18 @@ value(n_seen2)
 
 ## Sequential tests
 
-A sequential test looks at the data as they arrive and may stop as soon
-as the evidence is strong enough. The tests below are fed directly with
-`update(test, new_x = ...)`, but each can also be given a stream,
-exactly like the counter above.
-
-### Wald’s sequential probability ratio test
-
-Is a coin fair (`p = 0.5`), or biased towards heads (`p = 0.7`)? The
-SPRT adds up the log-likelihood ratio of each flip, and stops the first
-time the total leaves the interval between its two thresholds: above it
-rejects the null, below it accepts the null.
+A process never stops by itself. A **stopping rule** says when to stop
+watching one, and a **sequential test** is a process together with rules
+for when to reject or accept a null hypothesis:
 
 ``` r
-llr <- function(x) ifelse(x == 1, log(0.7 / 0.5), log(0.3 / 0.5))
-
-test <- sprt(llr, alpha = 0.05, beta = 0.05)
-
-set.seed(37)
-flips <- rbinom(300, 1, 0.7)  # the coin really is biased
-update(test, new_x = flips[1:10])
-
-test
+sequential_test(process, reject = above(20), accept = below(0.05))
 ```
 
-    ## Sequential Probability Ratio sequential_test
-    ## Current LLR: 1.6701 
-    ## Decision thresholds: [ -2.9444 , 2.9444 ]
-    ## Error rates: α = 0.05 , β = 0.05 
-    ## Number of observations: 10 
-    ## Decision: continue 
-    ## Stream attached: No
-
-``` r
-update(test, new_x = flips[11:60])
-
-test
-```
-
-    ## Sequential Probability Ratio sequential_test
-    ## Current LLR: 3.2424 
-    ## Decision thresholds: [ -2.9444 , 2.9444 ]
-    ## Error rates: α = 0.05 , β = 0.05 
-    ## Number of observations: 60 
-    ## Stopping time: 39 
-    ## Decision: reject_H0 
-    ## Stream attached: No
-
-<img src="man/figures/README-sprt-path-1.png" alt="The SPRT's log-likelihood ratio after each flip, rising until it crosses the upper threshold."  />
-
-The dashed lines are the two thresholds, and the dot marks the stopping
-time.
+The test makes whichever decision comes first, and until then its
+decision is `"continue"`. The tests below are fed directly with
+`update(test, new_x = ...)`, but the process underneath can also be
+given a stream, exactly like the counter above.
 
 ### Betting against a fair coin
 
@@ -346,35 +304,40 @@ Staking 40% of your wealth on heads multiplies it by 1.4 when heads
 comes up and by 0.6 when tails does. That multiplier is the *e-value* of
 the flip, and the function giving it is the *e-variable*.
 
-In seqan this is a `product_process()`: the running product of one
-factor per flip. seqan only does the multiplying. When each factor is an
-e-variable given the flips before it, as here, the product is an
-e-process, and that is what makes the test valid:
+In seqan your wealth is a `product_process()`: the running product of
+one factor per flip. seqan only does the multiplying. When each factor
+is an e-variable given the flips before it, as here, the product is an
+e-process, and that is what makes rejecting at `1 / alpha` a valid test:
 
 ``` r
 stake_40 <- function(x) ifelse(x == 1, 1.4, 0.6)
+alpha <- 0.05
 
-fixed <- product_process(stake_40, alpha = 0.05)
+wealth <- product_process(stake_40)
+fixed <- sequential_test(wealth, reject = above(1 / alpha))
+
+set.seed(37)
+flips <- rbinom(300, 1, 0.7)  # the coin really is biased
 update(fixed, new_x = flips[1:10])
 
 fixed
 ```
 
-    ## Product process
+    ## Sequential test
+    ## Process: Product process 
+    ## Reject H0 when: value >= 20 
     ## Current value: 5.313 
-    ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 10 
-    ## Decision: continue 
-    ## Stream attached: No
+    ## Decision: continue
 
 ``` r
-value(fixed)       # current wealth
+value(wealth)       # current wealth
 ```
 
     ## [1] 5.312841
 
 ``` r
-value(fixed, Inf)  # wealth after each flip
+value(wealth, Inf)  # wealth after each flip
 ```
 
     ##  [1] 1.400000 1.960000 2.744000 3.841600 2.304960 1.382976 1.936166 2.710633
@@ -386,18 +349,84 @@ update(fixed, new_x = flips[11:300])
 fixed
 ```
 
-    ## Product process
+    ## Sequential test
+    ## Process: Product process 
+    ## Reject H0 when: value >= 20 
     ## Current value: 1.077e+14 
-    ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 300 
     ## Stopping time: 57 
-    ## Decision: reject_H0 
-    ## Stream attached: No
+    ## Decision: reject_H0
 
-Unlike the SPRT, an e-process can only reject the null or carry on; it
-never accepts it. And its guarantee holds however long you keep looking,
-which is why it is still happy to be updated after it has rejected: the
-decision and stopping time stay frozen, but your wealth keeps moving.
+The guarantee holds however long you keep looking, which is why the
+process is still happy to be updated after the test has rejected: the
+decision and stopping time are fixed, but your wealth keeps moving.
+
+The test is only a way of looking at the process. It keeps no data of
+its own, so several tests can watch the same wealth, here at a stricter
+level:
+
+``` r
+strict <- sequential_test(wealth, reject = above(1 / 0.001))
+stopping_time(fixed)
+```
+
+    ## [1] 57
+
+``` r
+stopping_time(strict)
+```
+
+    ## [1] 84
+
+### Stopping rules and stopped processes
+
+`above()`, `below()` and `after()` are stopping rules, and `|` and `&`
+combine them: `rule1 | rule2` stops as soon as either has fired,
+`rule1 & rule2` once both have. `stopping_time()` applies a rule to a
+process:
+
+``` r
+stopping_time(above(1 / alpha), wealth)
+```
+
+    ## [1] 57
+
+``` r
+stopping_time(above(1 / alpha) | after(25), wealth)
+```
+
+    ## [1] 25
+
+`stopped()` freezes a process at a stopping time. It follows the
+original up to that point and stays there afterwards:
+
+``` r
+banked <- stopped(wealth, stopping_time = above(1 / alpha))
+
+value(wealth)  # still being bet
+```
+
+    ## [1] 1.077187e+14
+
+``` r
+value(banked)  # what you had when you first reached $20
+```
+
+    ## [1] 21.76402
+
+A stopped e-process is still an e-process, whatever the stopping time.
+That makes `stopped()` the way to end a test early: this one gives up
+after 25 flips, and so never rejects.
+
+``` r
+impatient <- sequential_test(
+  stopped(wealth, stopping_time = after(25)),
+  reject = above(1 / alpha)
+)
+decision(impatient)
+```
+
+    ## [1] "continue"
 
 ### Learning how to bet: a plug-in strategy
 
@@ -419,19 +448,22 @@ plug_in <- function(ep) {
   function(x) ifelse(x == 1, 2 * p_hat, 2 * (1 - p_hat))
 }
 
-learned <- product_process(conditional = plug_in, alpha = 0.05)
+learned <- sequential_test(
+  product_process(conditional = plug_in),
+  reject = above(1 / alpha)
+)
 update(learned, new_x = flips)
 
 learned
 ```
 
-    ## Product process
+    ## Sequential test
+    ## Process: Product process 
+    ## Reject H0 when: value >= 20 
     ## Current value: 1.331e+13 
-    ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 300 
     ## Stopping time: 73 
-    ## Decision: reject_H0 
-    ## Stream attached: No
+    ## Decision: reject_H0
 
 Because every stake is decided before its flip, the bet is still fair
 under the null and the same guarantee applies.
@@ -445,20 +477,20 @@ pays a price for learning it, but would win against any bias, in either
 direction:
 
 ``` r
-tails_heavy <- product_process(conditional = plug_in, alpha = 0.05)
+tails_heavy <- product_process(conditional = plug_in)
 update(tails_heavy, new_x = 1 - flips)
-stopping_time(tails_heavy)
+stopping_time(above(1 / alpha), tails_heavy)
 ```
 
     ## [1] 73
 
 ``` r
-unlucky <- product_process(stake_40, alpha = 0.05)
+unlucky <- product_process(stake_40)
 update(unlucky, new_x = 1 - flips)
-decision(unlucky)
+stopping_time(above(1 / alpha), unlucky)
 ```
 
-    ## [1] "continue"
+    ## [1] NA
 
 ``` r
 value(unlucky)
@@ -490,7 +522,7 @@ urn <- function(ep, n_balls = 100, red_null = 50, red_alt = 60) {
 
 draws <- sample(rep(c(1, 0), c(60, 40)))  # the urn really has 60 red balls
 
-ep <- product_process(conditional = urn, alpha = 0.05)
+ep <- product_process(conditional = urn)
 update(ep, new_x = draws)
 
 ep
@@ -498,11 +530,14 @@ ep
 
     ## Product process
     ## Current value: Inf 
-    ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 100 
-    ## Stopping time: 72 
-    ## Decision: reject_H0 
     ## Stream attached: No
+
+``` r
+stopping_time(above(1 / alpha), ep)
+```
+
+    ## [1] 72
 
 The wealth ends up infinite: drawing a 51st red ball is impossible under
 the null, which settles the matter.
@@ -520,7 +555,7 @@ flips.
 ``` r
 heads_in_ten <- function(x) dbinom(sum(x), 10, 0.7) / dbinom(sum(x), 10, 0.5)
 
-batched <- product_process(batch(heads_in_ten, size = 10), alpha = 0.05)
+batched <- product_process(batch(heads_in_ten, size = 10))
 update(batched, new_x = flips[1:25])
 
 batched
@@ -528,9 +563,7 @@ batched
 
     ## Product process
     ## Current value: 2.222 
-    ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 25 
-    ## Decision: continue 
     ## Stream attached: No 
     ## Observations waiting for their batch: 5
 
@@ -554,7 +587,8 @@ outcomes, its current value, and the log of completed batches.
 
 This bettor estimates the bias from the flips so far, and asks for
 roughly as many flips as that estimate suggests are still needed to
-reach the threshold.
+reach the threshold. The process itself knows nothing about the test, so
+the function takes the threshold from where it is defined.
 
 ``` r
 adaptive <- function(ep) {
@@ -563,7 +597,7 @@ adaptive <- function(ep) {
 
   # Expected log-wealth gained per flip, if the estimate is right
   growth <- p_hat * log(2 * p_hat) + (1 - p_hat) * log(2 * (1 - p_hat))
-  still_needed <- log(1 / ep@alpha) - value(ep, log = TRUE)
+  still_needed <- log(1 / alpha) - value(ep, log = TRUE)
   size <- if (length(past) == 0) 8 else ceiling(max(still_needed, 1) / growth)
   size <- min(max(size, 4), 64)
 
@@ -574,7 +608,7 @@ adaptive <- function(ep) {
   )
 }
 
-sized <- product_process(conditional = adaptive, alpha = 0.05)
+sized <- product_process(conditional = adaptive)
 next_batch(sized)$size  # how many flips to collect first
 ```
 
@@ -583,7 +617,7 @@ next_batch(sized)$size  # how many flips to collect first
 ``` r
 update(sized, new_x = flips)
 
-stopping_time(sized)
+stopping_time(above(1 / alpha), sized)
 ```
 
     ## [1] 108
@@ -604,6 +638,110 @@ Batching has a price: evidence only arrives when a batch completes, so
 this bettor stops later than the flip-by-flip ones above, at the end of
 its third batch. It is worth paying when the e-variable is expensive to
 build, or only exists for batches.
+
+### Wald’s sequential probability ratio test
+
+Is a coin fair (`p = 0.5`), or biased towards heads (`p = 0.7`)? The
+SPRT follows the likelihood ratio of the flips so far, and stops the
+first time it leaves the interval between two thresholds: above it
+rejects the null, below it accepts the null.
+
+`sprt()` is a shorthand for exactly that: a `sequential_test()` of the
+`product_process()` of likelihood ratios, with a `reject` and an
+`accept` rule.
+
+``` r
+llr <- function(x) ifelse(x == 1, log(0.7 / 0.5), log(0.3 / 0.5))
+
+wald <- sprt(llr, alpha = 0.05, beta = 0.05)
+update(wald, new_x = flips[1:10])
+
+wald
+```
+
+    ## Sequential test
+    ## Process: Likelihood ratio 
+    ## Reject H0 when: value >= 19 
+    ## Accept H0 when: value <= 0.05263 
+    ## Current value: 5.313 
+    ## Number of observations: 10 
+    ## Decision: continue
+
+``` r
+update(wald, new_x = flips[11:60])
+
+wald
+```
+
+    ## Sequential test
+    ## Process: Likelihood ratio 
+    ## Reject H0 when: value >= 19 
+    ## Accept H0 when: value <= 0.05263 
+    ## Current value: 25.59 
+    ## Number of observations: 60 
+    ## Stopping time: 39 
+    ## Decision: reject_H0
+
+<img src="man/figures/README-sprt-path-1.png" alt="The SPRT's log-likelihood ratio after each flip, rising until it crosses the upper threshold."  />
+
+The dashed lines are the two thresholds, and the dot marks the stopping
+time.
+
+### Several hypotheses at once
+
+`min_process()` and `mean_process()` combine processes that are fed the
+same data.
+
+The minimum of several e-processes, one for each of several nulls, is an
+e-process for “at least one of these nulls is true”. Rejecting when it
+reaches `1 / alpha` is an intersection-union test: it rejects only when
+every null is rejected. Each e-process is stopped when it first reaches
+`1 / alpha`, so that they need not all be above it at the same moment.
+
+Suppose the coin must be shown to favour heads by more than a little:
+the null is that `p` is 0.5 *or* 0.55.
+
+``` r
+against <- function(p0) {
+  function(x) ifelse(x == 1, 0.7 / p0, 0.3 / (1 - p0))
+}
+ep_50 <- product_process(against(0.5))
+ep_55 <- product_process(against(0.55))
+
+reached <- above(1 / alpha)
+iut <- sequential_test(
+  min_process(
+    stopped(ep_50, stopping_time = reached),
+    stopped(ep_55, stopping_time = reached)
+  ),
+  reject = reached
+)
+update(iut, new_x = flips)
+
+stopping_time(reached, ep_50)
+```
+
+    ## [1] 57
+
+``` r
+stopping_time(reached, ep_55)
+```
+
+    ## [1] 75
+
+``` r
+stopping_time(iut)
+```
+
+    ## [1] 75
+
+`mean_process()` goes the other way. A mean of e-processes with fixed
+weights is an e-process when all the nulls are true together, so it
+tests their intersection, and can reject on the strength of one
+component. The weights must be fixed in advance. To let them follow the
+data, mix the *factors* instead: `mix_factors()` returned from a
+`conditional` function is a bettor splitting their wealth between
+strategies before each flip.
 
 ### Using e-variables from other packages
 

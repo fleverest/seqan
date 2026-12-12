@@ -158,28 +158,29 @@ S7::method(reset, stream) <- function(object, ...) {
 #'
 #' @description
 #' Abstract base class for sequential statistics: processes whose value is
-#' updated as data arrive. A process consumes data and
-#' produces sequential statistics, decisions,
-#' or estimates.
+#' updated as data arrive, such as a count, a running mean or a running
+#' product.
 #'
 #' @details
-#' A process can operate in two modes:
-#' 1. Direct data feed: User calls `update(process, new_x = data)`
-#' 2. Stream-based: the process has an associated stream, user calls `update(process)`
+#' A process can be fed in two ways:
+#' 1. Directly: call `update(process, new_x = data)`
+#' 2. From a stream: give the process a [stream] and call `update(process)`
 #'
 #' Concrete implementations must provide methods for:
 #' - `update(process, ...)`: Update internal state with new data
 #' - `reset(process)`: Reset to initial state
-#' - `is_stopped(process)`: Check if procedure has reached a stopping condition
+#' - `value(process, n)`: The current value, or the values after each of the
+#'   last `n` observations
+#' - `n_obs(process)`: The number of observations seen
 #'
-#' Common attributes across implementations:
-#' - decision/result: Current state of the analysis
-#' - history: Record of sequential statistics over time
+#' A process on its own never stops. Pair it with a [stopping_rule] to freeze
+#' it at a stopping time ([stopped()]) or to test a hypothesis
+#' ([sequential_test()]).
 #'
 #' @param stream Optional [stream] to fetch data from, `NULL` if data are fed
 #'   directly
-#' @param description A short description of the procedure
-#' @param state Environment holding the procedure's mutable state
+#' @param description A short description of the process
+#' @param state Environment holding the process's mutable state
 #'
 #' @name process
 #' @export
@@ -195,14 +196,18 @@ process <- S7::new_class("process",
 #' Update a process with new data
 #'
 #' @description
-#' Stats are updated with methods for the [stats::update()] generic, so that
-#' seqan does not mask it.
+#' Processes are updated with methods for the [stats::update()] generic, so
+#' that seqan does not mask it.
 #'
-#' @param object A process object
+#' Updating a process built from other processes ([stopped()],
+#' [min_process()], [mean_process()]) or a [sequential_test()] passes the data
+#' on to the processes underneath, each of which receives it once.
+#'
+#' @param object A process or a [sequential_test()]
 #' @param new_x New data to feed directly. If `NULL` (the default), unseen data
 #'   are fetched from the process's stream.
 #' @param ... Additional arguments (unused)
-#' @return The process (invisibly), with its state updated
+#' @return The object (invisibly), with its state updated
 #' @name update.process
 #' @aliases update
 NULL
@@ -219,21 +224,12 @@ new_data <- function(process, new_x = NULL) {
   fetch(process@stream)
 }
 
-#' Check if procedure has stopped
+#' Get the value(s) of a process
 #'
-#' @param process A process object
+#' @param process A process or a [sequential_test()]
+#' @param n Number of most recent values to retrieve; `Inf` for the whole path
 #' @param ... Additional arguments passed to methods
-#' @return Logical indicating if stopping condition reached
-#' @export
-is_stopped <- S7::new_generic("is_stopped", "process")
-
-
-#' Get the statistic value(s)
-#' 
-#' @param process A process object
-#' @param n Number of historical values to retrieve
-#' @param ... Additional arguments passed to methods
-#' @return The value(s) taken by the statistic
+#' @return The value(s) taken by the process
 #' @export
 value <- S7::new_generic("value", "process", function(process, n = 1L, ...) {
   S7::S7_dispatch()
@@ -241,8 +237,8 @@ value <- S7::new_generic("value", "process", function(process, n = 1L, ...) {
 
 
 #' The number of data points processed so far
-#' 
-#' @param process A process object
+#'
+#' @param process A process or a [sequential_test()]
 #' @param ... Additional arguments passed to methods
 #' @return Integer count of data points processed
 #' @export
@@ -251,52 +247,85 @@ n_obs <- S7::new_generic("n_obs", "process", function(process, ...) {
 })
 
 
-#' Sequential Test Abstract Base Class
-#'
-#' @description
-#' Abstract base class for sequential hypothesis tests. A sequential_test extends process
-#' with decisions. A decision indicates whether to continue sampling, reject
-#' the null hypothesis, or accept the null hypothesis.
-#'
-#' @details
-#' A sequential_test provides additional generics and attributes specific to hypothesis
-#' testing, including:
-#' - `decision(test)`: Returns the current decision (`"continue"`,
-#'   `"reject_H0"` or `"accept_H0"`)
-#' - Test-specific stopping rules based on evidence accumulation
-#'
-#' Common test attributes:
-#' - alpha: Type I error rate
-#' - beta: Type II error rate
-#'
-#' @inheritParams process
-#'
-#' @name sequential_test
-#' @export
-sequential_test <- S7::new_class("sequential_test",
-  parent = process,
-  abstract = TRUE
+# Internal protocol -----------------------------------------------------------
+#
+# Stopping rules and the processes built from other processes work with whole
+# paths. These generics let them do that without knowing how a process stores
+# its values.
+
+# The value after each observation so far, optionally on the log scale.
+path <- S7::new_generic("path", "process", function(process, log = FALSE, ...) {
+  S7::S7_dispatch()
+})
+
+S7::method(path, process) <- function(process, log = FALSE, ...) {
+  values <- value(process, Inf)
+  if (log) log(values) else values
+}
+
+# The value before any data.
+initial <- S7::new_generic(
+  "initial", "process",
+  function(process, log = FALSE, ...) {
+    S7::S7_dispatch()
+  }
 )
 
-#' Get the current test decision
-#'
-#' @param test A sequential_test object
-#' @param ... Additional arguments passed to methods
-#' @return Character string indicating the current decision:
-#'   `"continue"` (insufficient evidence), `"reject_H0"` (reject the null
-#'   hypothesis), or `"accept_H0"` (accept the null hypothesis)
-#' @export
-decision <- S7::new_generic("decision", "test", function(test, ...) {
-  S7::S7_dispatch()
-})
+S7::method(initial, process) <- function(process, log = FALSE, ...) {
+  start <- value(process)
+  if (log) log(start) else start
+}
 
-#' Get the stopping time of a sequential test
-#'
-#' @param test A sequential_test object
-#' @param ... Additional arguments passed to methods
-#' @return Integer giving the number of observations processed when the test
-#'   stopped, or \code{NA} if the test has not yet stopped
-#' @export
-stopping_time <- S7::new_generic("stopping_time", "test", function(test, ...) {
-  S7::S7_dispatch()
-})
+# Does the process keep its values on the log scale? If so, thresholds are
+# compared there, where a product that should sit exactly on a threshold does.
+has_log_scale <- S7::new_generic("has_log_scale", "process")
+
+S7::method(has_log_scale, process) <- function(process, ...) FALSE
+
+# The processes that actually consume data: the process itself, or for one
+# built from others, the ones underneath.
+leaves <- S7::new_generic("leaves", "process")
+
+S7::method(leaves, process) <- function(process, ...) list(process)
+
+# Distinct leaves of several processes. Two views of one process share its
+# state, and it must be fed (or reset) only once.
+distinct_leaves <- function(processes) {
+  found <- unlist(lapply(processes, leaves), recursive = FALSE)
+  distinct <- list()
+  for (leaf in found) {
+    seen <- vapply(
+      distinct, function(other) identical(other@state, leaf@state), logical(1)
+    )
+    if (!any(seen)) {
+      distinct[[length(distinct) + 1L]] <- leaf
+    }
+  }
+  distinct
+}
+
+update_leaves <- function(object, new_x = NULL) {
+  for (leaf in distinct_leaves(list(object))) {
+    update(leaf, new_x = new_x)
+  }
+  invisible(object)
+}
+
+reset_leaves <- function(object) {
+  for (leaf in distinct_leaves(list(object))) {
+    reset(leaf)
+  }
+  invisible(object)
+}
+
+# value() for a process defined through its path.
+value_from_path <- function(process, n = 1L, log = FALSE) {
+  values <- path(process, log = log)
+  if (n == 1L && length(values) == 0L) {
+    return(initial(process, log = log))
+  }
+  tail(values, n = n)
+}
+
+# State for a process that keeps none of its own.
+no_state <- function() new.env(parent = emptyenv())

@@ -7,7 +7,7 @@
 n_obs(process, ...)
 }
 \arguments{
-\item{process}{A process object}
+\item{process}{A process or a \code{\link[=sequential_test]{sequential_test()}}}
 
 \item{...}{Additional arguments passed to methods}
 }
