@@ -148,42 +148,6 @@ test_that("combined processes check their arguments", {
   expect_error(mean_process(ep, ep, weights = 1), "one per component")
 })
 
-test_that("mix_factors gives the weighted mean of the factors", {
-  mixed <- mix_factors(lr, bold, weights = c(0.25, 0.75))
-  expect_equal(mixed(x), 0.25 * lr(x) + 0.75 * bold(x))
-  expect_equal(mix_factors(lr, bold)(x), (lr(x) + bold(x)) / 2)
-
-  ep <- product_process(mixed)
-  update(ep, new_x = x)
-  expect_equal(value(ep), prod(0.25 * lr(x) + 0.75 * bold(x)))
-})
-
-test_that("mix_factors weights can follow the past", {
-  following <- function(ep) {
-    past <- outcomes(ep)
-    share <- (sum(past) + 1) / (length(past) + 2)
-    mix_factors(lr, bold, weights = c(1 - share, share))
-  }
-  ep <- product_process(conditional = following)
-  update(ep, new_x = x)
-
-  by_hand <- 1
-  for (i in seq_along(x)) {
-    share <- (sum(x[seq_len(i - 1)]) + 1) / (i - 1 + 2)
-    by_hand <- by_hand * ((1 - share) * lr(x[i]) + share * bold(x[i]))
-  }
-  expect_equal(value(ep), by_hand)
-})
-
-test_that("mix_factors checks its arguments", {
-  expect_error(mix_factors(lr), "at least two")
-  expect_error(mix_factors(lr, 2), "function of a batch")
-  expect_error(mix_factors(lr, batch(function(x) 1, size = 2)),
-               "function of a batch")
-  expect_error(mix_factors(lr, bold, weights = c(1, 1)), "sum to 1")
-  expect_error(mix_factors(lr, function(x) 1)(x), "one factor per record")
-})
-
 test_that("combined processes print their components", {
   hedged <- mean_process(
     product_process(lr), product_process(bold), weights = c(0.25, 0.75)

@@ -44,8 +44,10 @@ NULL
 #' The weights of `mean_process()` must be fixed in advance. Choosing them
 #' from the data seen so far is not valid: weights that follow whichever
 #' component is currently largest would give the running maximum, which is not
-#' an e-process. To adapt the weights as you go, mix the *factors* instead,
-#' with [mix_factors()].
+#' an e-process. Weights that adapt are a different construction, in which
+#' the wealth is rebalanced between the components before each observation.
+#' That is valid only when every component is a product of e-variables, not
+#' for e-processes in general, and seqan does not offer it yet.
 #'
 #' The components share one clock. `update()` on the combined process passes
 #' the same data to every process underneath, each of which receives it once,
@@ -286,75 +288,4 @@ print_combined <- function(x) {
   cat("Current value:", format(value(x), digits = 4), "\n")
   cat("Number of observations:", n_obs(x), "\n")
   invisible(x)
-}
-
-#' Mix factors with weights
-#'
-#' @description
-#' A factor whose value is a weighted mean of the values of several factors,
-#' for use in a [product_process()].
-#'
-#' @details
-#' A mixture of e-variables is an e-variable, and that stays true when the
-#' weights are chosen from the data seen so far, as long as they are fixed
-#' before the observation being scored. So, unlike the weights of
-#' [mean_process()], these can adapt: return `mix_factors()` from a
-#' `conditional` function, with weights computed from the process so far. This
-#' is a bettor splitting their wealth between several strategies before each
-#' round, and rebalancing as they go.
-#'
-#' The factors must all be for the same null hypothesis given the same past,
-#' and each must be a plain function of a batch of records (not a [batch()]).
-#'
-#' @param ... Two or more factors: functions mapping a batch of records to
-#'   their factors, one per record
-#' @param weights One non-negative weight per factor, summing to 1. Equal
-#'   weights by default.
-#'
-#' @return A function mapping a batch of records to their mixed factors.
-#'
-#' @examples
-#' # Two ways of betting against a fair coin
-#' bold <- function(x) ifelse(x == 1, 1.8, 0.2)
-#' timid <- function(x) ifelse(x == 1, 1.2, 0.8)
-#'
-#' # Fixed weights
-#' ep <- product_process(mix_factors(bold, timid, weights = c(0.25, 0.75)))
-#'
-#' # Weights that follow the flips so far: the more heads, the bolder
-#' following <- function(ep) {
-#'   past <- outcomes(ep)
-#'   share <- (sum(past) + 1) / (length(past) + 2)
-#'   mix_factors(bold, timid, weights = c(share, 1 - share))
-#' }
-#' ep <- product_process(conditional = following)
-#' set.seed(1)
-#' update(ep, new_x = rbinom(50, 1, 0.7))
-#' value(ep)
-#'
-#' @export
-mix_factors <- function(..., weights = NULL) {
-  factors <- list(...)
-  if (length(factors) < 2L) {
-    stop("Provide at least two factors.")
-  }
-  plain <- vapply(
-    factors,
-    function(f) is.function(f) && !S7::S7_inherits(f, batch),
-    logical(1)
-  )
-  if (!all(plain)) {
-    stop("Each factor must be a function of a batch of records.")
-  }
-  weights <- check_weights(weights, length(factors))
-  keep <- weights > 0
-
-  function(x) {
-    values <- lapply(factors[keep], function(f) {
-      out <- f(x)
-      check_increments(out, n_records(x))
-      out
-    })
-    as.numeric(do.call(cbind, values) %*% weights[keep])
-  }
 }

@@ -478,9 +478,9 @@ stopping_time(iut)
 `mean_process()` goes the other way. A mean of e-processes with fixed weights
 is an e-process when all the nulls are true together, so it tests their
 intersection, and can reject on the strength of one component. The weights
-must be fixed in advance. To let them follow the data, mix the *factors*
-instead: `mix_factors()` returned from a `conditional` function is a bettor
-splitting their wealth between strategies before each flip.
+must be fixed in advance: this is a bettor who splits their wealth between the
+components once and lets each share ride. Rebalancing between components as
+the data come in is a different construction, which seqan does not offer yet.
 
 ### Using e-variables from other packages
 

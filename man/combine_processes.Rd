@@ -60,8 +60,10 @@ often, and it is still an e-process because a stopped e-process is one.
 The weights of \code{mean_process()} must be fixed in advance. Choosing them
 from the data seen so far is not valid: weights that follow whichever
 component is currently largest would give the running maximum, which is not
-an e-process. To adapt the weights as you go, mix the \emph{factors} instead,
-with \code{\link[=mix_factors]{mix_factors()}}.
+an e-process. Weights that adapt are a different construction, in which
+the wealth is rebalanced between the components before each observation.
+That is valid only when every component is a product of e-variables, not
+for e-processes in general, and seqan does not offer it yet.
 
 The components share one clock. \code{update()} on the combined process passes
 the same data to every process underneath, each of which receives it once,

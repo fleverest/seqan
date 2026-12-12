@@ -81,7 +81,7 @@ s
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x5580e502c488>
+    ##  @ state            : <environment: 0x55bf50bf6f90>
 
 ``` r
 as.list(s@state)
@@ -120,7 +120,7 @@ s
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x5580e502c488>
+    ##  @ state            : <environment: 0x55bf50bf6f90>
 
 ``` r
 as.list(s@state)
@@ -216,7 +216,7 @@ str(n_seen)
     ## <seqan::counter>
     ##  @ stream     : NULL
     ##  @ description: chr "Data point counter"
-    ##  @ state      : <environment: 0x5580e33000b8>
+    ##  @ state      : <environment: 0x55bf4ebc8088>
 
 ``` r
 as.list(n_seen@state)
@@ -741,10 +741,10 @@ stopping_time(iut)
 `mean_process()` goes the other way. A mean of e-processes with fixed
 weights is an e-process when all the nulls are true together, so it
 tests their intersection, and can reject on the strength of one
-component. The weights must be fixed in advance. To let them follow the
-data, mix the *factors* instead: `mix_factors()` returned from a
-`conditional` function is a bettor splitting their wealth between
-strategies before each flip.
+component. The weights must be fixed in advance: this is a bettor who
+splits their wealth between the components once and lets each share
+ride. Rebalancing between components as the data come in is a different
+construction, which seqan does not offer yet.
 
 ### Using e-variables from other packages
 
