@@ -1,13 +1,34 @@
 # Bernoulli LLR for p1 = 0.7 against p0 = 0.5
 llr_fn <- function(x) x * log(0.7 / 0.5) + (1 - x) * log(0.3 / 0.5)
 
-test_that("SPRT thresholds follow Wald's approximations", {
+test_that("SPRT is a sequential test of the likelihood ratio process", {
   test <- sprt(llr_fn, alpha = 0.05, beta = 0.1)
 
-  expect_equal(test@lower_threshold, log(0.1 / 0.95))
-  expect_equal(test@upper_threshold, log(0.9 / 0.05))
+  expect_true(S7::S7_inherits(test, sequential_test))
+  expect_true(S7::S7_inherits(test@process, product_process))
   expect_error(sprt(llr_fn, alpha = 0), "alpha")
   expect_error(sprt(llr_fn, beta = 1), "beta")
+})
+
+test_that("SPRT thresholds follow Wald's approximations", {
+  # With alpha = 0.05 and beta = 0.1 the boundaries are A = 0.1 / 0.95 and
+  # B = 0.9 / 0.05 = 18. Likelihood ratios of exactly A and B must stop.
+  step <- function(x) log(c(18, 0.1 / 0.95, 17.99, 0.106)[x])
+
+  at_upper <- sprt(step, alpha = 0.05, beta = 0.1)
+  update(at_upper, new_x = 1)
+  expect_equal(decision(at_upper), "reject_H0")
+
+  at_lower <- sprt(step, alpha = 0.05, beta = 0.1)
+  update(at_lower, new_x = 2)
+  expect_equal(decision(at_lower), "accept_H0")
+
+  inside <- sprt(step, alpha = 0.05, beta = 0.1)
+  update(inside, new_x = 3)
+  expect_equal(decision(inside), "continue")
+  reset(inside)
+  update(inside, new_x = 4)
+  expect_equal(decision(inside), "continue")
 })
 
 test_that("SPRT continues while the LLR is between the boundaries", {
@@ -17,8 +38,9 @@ test_that("SPRT continues while the LLR is between the boundaries", {
   expect_equal(decision(test), "continue")
   expect_false(is_stopped(test))
   expect_identical(stopping_time(test), NA_integer_)
-  expect_equal(value(test), sum(llr_fn(c(1, 0, 1))))
-  expect_equal(value(test, Inf), cumsum(llr_fn(c(1, 0, 1))))
+  expect_equal(value(test, log = TRUE), sum(llr_fn(c(1, 0, 1))))
+  expect_equal(value(test, Inf, log = TRUE), cumsum(llr_fn(c(1, 0, 1))))
+  expect_equal(value(test), exp(sum(llr_fn(c(1, 0, 1)))))
   expect_equal(n_obs(test), 3)
 })
 
@@ -30,8 +52,8 @@ test_that("SPRT records a boundary crossed mid-batch", {
   expect_equal(decision(test), "reject_H0")
   expect_true(is_stopped(test))
   expect_equal(stopping_time(test), 9)
-  # The later failures bring the LLR back down, but the decision stands
-  expect_lt(value(test), test@upper_threshold)
+  # The later failures bring the ratio back down, but the decision stands
+  expect_lt(value(test), 19)
 })
 
 test_that("SPRT stopping time counts observations from earlier batches", {
@@ -71,7 +93,7 @@ test_that("SPRT reset clears the test and rewinds its stream", {
   expect_equal(decision(test), "continue")
   expect_identical(stopping_time(test), NA_integer_)
   expect_equal(n_obs(test), 0)
-  expect_identical(value(test), 0)
+  expect_identical(value(test, log = TRUE), 0)
   expect_identical(value(test, Inf), numeric(0))
 
   update(test)
@@ -90,9 +112,16 @@ test_that("SPRT is absorbed by an infinite log-likelihood ratio", {
   test <- sprt(function(x) c(0.1, Inf, -Inf)[x])
   update(test, new_x = c(1, 2, 3, 1))
 
-  expect_equal(value(test, Inf), c(0.1, Inf, Inf, Inf))
+  expect_equal(value(test, Inf, log = TRUE), c(0.1, Inf, Inf, Inf))
   expect_equal(decision(test), "reject_H0")
   expect_equal(stopping_time(test), 2)
+})
+
+test_that("SPRT uses the log-likelihood ratio as given", {
+  # exp() of this overflows, so the log form must be used directly
+  test <- sprt(function(x) rep(800, length(x)), alpha = 0.05, beta = 0.05)
+  update(test, new_x = c(1, 1))
+  expect_equal(value(test, Inf, log = TRUE), c(800, 1600))
 })
 
 test_that("SPRT updates silently", {
@@ -101,8 +130,9 @@ test_that("SPRT updates silently", {
   expect_silent(update(test, new_x = rep(1, 9)))
 })
 
-test_that("SPRT starts with a log-likelihood ratio of zero", {
+test_that("SPRT starts with a likelihood ratio of one", {
   test <- sprt(llr_fn)
-  expect_identical(value(test), 0)
+  expect_identical(value(test), 1)
+  expect_identical(value(test, log = TRUE), 0)
   expect_identical(value(test, Inf), numeric(0))
 })
