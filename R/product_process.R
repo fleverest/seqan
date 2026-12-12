@@ -197,13 +197,18 @@ product_process <- S7::new_class("product_process",
 
 reset_product_state <- function(state) {
   state$log_value <- 0 # Log of the running product
-  state$history <- numeric(0) # Log of the product after each observation
+  # Log of the product after each observation. Only the first `n` entries are
+  # in use: the vector is grown by doubling, so that adding observations one
+  # at a time does not copy the whole history each time.
+  state$history <- numeric(0)
   state$n <- 0L
   # Used only when records are scored one batch at a time, in order
   state$records <- NULL # Every record received, scored or not
   state$n_scored <- 0L # How many of them belong to completed batches
   state$current <- NULL # The batch now being filled
-  state$batches <- list() # Completed batches
+  # Completed batches. Only the first `n_batches` entries are in use
+  state$batches <- list()
+  state$n_batches <- 0L
   invisible(state)
 }
 
@@ -278,11 +283,45 @@ record_increments <- function(process, increments) {
   state <- process@state
   totals <- accumulate(state$log_value, increments)
 
-  state$history <- c(state$history, totals)
+  n_after <- state$n + n_new
+  # Take the history out of the state while changing it, so that it is
+  # modified in place and not copied
+  history <- state$history
+  state$history <- NULL
+  if (n_after > length(history)) {
+    length(history) <- max(n_after, 2L * length(history))
+  }
+  history[(state$n + 1L):n_after] <- totals
+  state$history <- history
   state$log_value <- totals[n_new]
-  state$n <- state$n + n_new
+  state$n <- n_after
 
   invisible(process)
+}
+
+# The log of the product after each observation so far.
+log_history <- function(state) {
+  state$history[seq_len(state$n)]
+}
+
+# Add a completed batch to the log.
+log_batch <- function(state, entry) {
+  n_after <- state$n_batches + 1L
+  # Taken out of the state while changing it, as for the history
+  batches <- state$batches
+  state$batches <- NULL
+  if (n_after > length(batches)) {
+    length(batches) <- max(8L, 2L * length(batches))
+  }
+  batches[[n_after]] <- entry
+  state$batches <- batches
+  state$n_batches <- n_after
+  invisible(state)
+}
+
+# The completed batches.
+batch_log <- function(state) {
+  state$batches[seq_len(state$n_batches)]
 }
 
 # Does this process score records one batch at a time, in order? Not when it
@@ -291,7 +330,8 @@ is_sequential <- function(process) {
   !is.null(process@conditional) || S7::S7_inherits(process@factor, batch)
 }
 
-# The batch to fill next, choosing it if that has not been done yet.
+# The batch to fill next, choosing it if that has not been done yet: a list
+# with its `factor`, `size` and `data`. A plain factor scores one record.
 current_batch <- function(process) {
   state <- process@state
   if (is.null(state$current)) {
@@ -300,13 +340,13 @@ current_batch <- function(process) {
     } else {
       process@conditional(process)
     }
-    if (is.function(chosen) && !S7::S7_inherits(chosen, batch)) {
-      chosen <- batch(chosen, size = 1L)
-    }
-    if (!S7::S7_inherits(chosen, batch)) {
+    state$current <- if (S7::S7_inherits(chosen, batch)) {
+      list(factor = chosen@factor, size = chosen@size, data = chosen@data)
+    } else if (is.function(chosen)) {
+      list(factor = chosen, size = 1L, data = NULL)
+    } else {
       stop("`conditional` must return a function or a batch().", call. = FALSE)
     }
-    state$current <- chosen
   }
   state$current
 }
@@ -351,12 +391,12 @@ consume <- function(process, new_x) {
 
   while (state$n_scored < n_total) {
     chosen <- current_batch(process)
-    last <- state$n_scored + chosen@size
+    last <- state$n_scored + chosen$size
     if (last > n_total) {
       break
     }
     scored <- take_records(state$records, (state$n_scored + 1L):last)
-    increment <- log_factor(chosen@factor)(scored)
+    increment <- log_factor(chosen$factor)(scored)
     if (!is.numeric(increment) || length(increment) != 1L) {
       stop(
         sprintf(
@@ -372,13 +412,13 @@ consume <- function(process, new_x) {
     record_increments(process, c(numeric(last - state$n - 1L), increment))
     state$n_scored <- last
     state$current <- NULL
-    state$batches[[length(state$batches) + 1L]] <- list(
-      size = chosen@size,
+    log_batch(state, list(
+      size = chosen$size,
       n = last,
       log_factor = increment,
       log_value = state$log_value,
-      data = chosen@data
-    )
+      data = chosen$data
+    ))
   }
 
   # Whatever is left waits for its batch, and changes nothing meanwhile
@@ -401,7 +441,7 @@ S7::method(n_obs, product_process) <- function(process, ...) {
 }
 
 S7::method(path, product_process) <- function(process, log = FALSE, ...) {
-  log_values <- process@state$history
+  log_values <- log_history(process@state)
   if (log) log_values else exp(log_values)
 }
 
@@ -516,7 +556,7 @@ n_pending <- function(process) {
 #' @export
 batches <- function(process) {
   check_product_process(process)
-  log <- process@state$batches
+  log <- batch_log(process@state)
   field <- function(name, type) {
     vapply(log, function(b) b[[name]], type)
   }
@@ -534,11 +574,11 @@ batches <- function(process) {
 #' @export
 last_batch <- function(process) {
   check_product_process(process)
-  log <- process@state$batches
-  if (length(log) == 0L) {
+  state <- process@state
+  if (state$n_batches == 0L) {
     return(NULL)
   }
-  last <- log[[length(log)]]
+  last <- state$batches[[state$n_batches]]
   list(
     size = last$size,
     n = last$n,
@@ -556,5 +596,5 @@ next_batch <- function(process) {
     return(list(size = 1L, data = NULL))
   }
   chosen <- current_batch(process)
-  list(size = chosen@size, data = chosen@data)
+  list(size = chosen$size, data = chosen$data)
 }

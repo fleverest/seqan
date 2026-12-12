@@ -264,3 +264,47 @@ test_that("a product_process starts at 1", {
   update(ep, new_x = c(1, 0))
   expect_equal(value(ep), utils::tail(value(ep, Inf), 1))
 })
+
+test_that("history and batch log are right however the data arrive", {
+  plug_in <- function(ep) {
+    past <- outcomes(ep)
+    p_hat <- (sum(past) + 1) / (length(past) + 2)
+    function(x) ifelse(x == 1, 2 * p_hat, 2 * (1 - p_hat))
+  }
+  set.seed(1)
+  x <- rbinom(50, 1, 0.7)
+
+  at_once <- product_process(conditional = plug_in)
+  update(at_once, new_x = x)
+
+  one_by_one <- product_process(conditional = plug_in)
+  for (flip in x) update(one_by_one, new_x = flip)
+
+  expect_length(value(at_once, Inf), 50)
+  expect_equal(value(one_by_one, Inf), value(at_once, Inf))
+  expect_equal(batches(one_by_one), batches(at_once))
+  expect_equal(nrow(batches(at_once)), 50)
+  expect_equal(batches(at_once)$n, 1:50)
+  expect_equal(last_batch(at_once)$n, 50)
+  expect_equal(last_batch(at_once)$value, value(at_once))
+
+  reset(at_once)
+  expect_identical(value(at_once, Inf), numeric(0))
+  expect_equal(nrow(batches(at_once)), 0)
+  expect_null(last_batch(at_once))
+})
+
+test_that("a failed update leaves the history and batch log as they were", {
+  fails_on_two <- function(ep) {
+    function(x) if (any(x == 2)) stop("no twos") else rep(1.5, length(x))
+  }
+  ep <- product_process(conditional = fails_on_two)
+  update(ep, new_x = c(1, 1, 1))
+  before <- list(value(ep, Inf), batches(ep), n_obs(ep))
+
+  expect_error(update(ep, new_x = c(1, 1, 2, 1)), "no twos")
+  expect_equal(list(value(ep, Inf), batches(ep), n_obs(ep)), before)
+
+  update(ep, new_x = c(1, 1))
+  expect_equal(value(ep, Inf), 1.5^(1:5))
+})

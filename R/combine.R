@@ -104,8 +104,9 @@ check_components <- function(processes) {
   invisible(processes)
 }
 
-# Paths of the components as columns of a matrix, one row per observation.
-component_paths <- function(processes, log = FALSE) {
+# The number of observations the components have seen, which must be the same
+# for all of them.
+shared_clock <- function(processes) {
   lengths <- vapply(processes, n_obs, numeric(1))
   if (length(unique(lengths)) > 1L) {
     stop(
@@ -115,10 +116,18 @@ component_paths <- function(processes, log = FALSE) {
       call. = FALSE
     )
   }
-  paths <- lapply(processes, path, log = log)
+  lengths[[1L]]
+}
+
+# Paths of the components as columns of a matrix, one row per observation.
+# `keep` leaves out components whose paths are not needed.
+component_paths <- function(processes, log = FALSE,
+                            keep = rep(TRUE, length(processes))) {
+  shared_clock(processes)
+  paths <- lapply(processes[keep], path, log = log)
   matrix(
     unlist(paths, use.names = FALSE),
-    ncol = length(processes)
+    ncol = sum(keep)
   )
 }
 
@@ -193,8 +202,7 @@ row_extreme <- function(values, extreme) {
 
 # log(sum(weights * exp(log_values))) for each row, without overflow
 log_weighted_sum <- function(log_values, weights) {
-  keep <- weights > 0
-  shifted <- sweep(log_values[, keep, drop = FALSE], 2, log(weights[keep]), `+`)
+  shifted <- sweep(log_values, 2, log(weights), `+`)
   peak <- row_extreme(shifted, pmax)
   out <- peak + log(rowSums(exp(shifted - peak)))
   # Rows that are infinite throughout: exp(Inf - Inf) is undefined
@@ -203,31 +211,34 @@ log_weighted_sum <- function(log_values, weights) {
 }
 
 weighted_sum <- function(values, weights) {
-  keep <- weights > 0
-  as.numeric(values[, keep, drop = FALSE] %*% weights[keep])
+  as.numeric(values %*% weights)
 }
 
-combined <- S7::new_union(min_process, mean_process)
+# Methods shared by both kinds of combined process. They are registered for
+# each class in turn, not for a union of the two, which older versions of S7
+# do not accept for S3 generics such as update().
+for (combined in list(min_process, mean_process)) {
+  S7::method(update, combined) <- function(object, new_x = NULL, ...) {
+    update_leaves(object, new_x)
+  }
 
-#' @rdname update.process
-#' @usage NULL
-S7::method(update, combined) <- function(object, new_x = NULL, ...) {
-  update_leaves(object, new_x)
+  S7::method(reset, combined) <- function(object, ...) reset_leaves(object)
+
+  S7::method(leaves, combined) <- function(process, ...) {
+    distinct_leaves(process@processes)
+  }
+
+  S7::method(n_obs, combined) <- function(process, ...) {
+    shared_clock(process@processes)
+  }
+
+  S7::method(value, combined) <- function(process, n = 1L, log = FALSE, ...) {
+    value_from_path(process, n = n, log = log)
+  }
+
+  S7::method(print, combined) <- function(x, ...) print_combined(x)
 }
-
-S7::method(reset, combined) <- function(object, ...) reset_leaves(object)
-
-S7::method(leaves, combined) <- function(process, ...) {
-  distinct_leaves(process@processes)
-}
-
-S7::method(n_obs, combined) <- function(process, ...) {
-  nrow(component_paths(process@processes))
-}
-
-S7::method(value, combined) <- function(process, n = 1L, log = FALSE, ...) {
-  value_from_path(process, n = n, log = log)
-}
+rm(combined)
 
 S7::method(path, min_process) <- function(process, log = FALSE, ...) {
   paths <- component_paths(process@processes, log = log)
@@ -240,15 +251,17 @@ S7::method(initial, min_process) <- function(process, log = FALSE, ...) {
 
 S7::method(path, mean_process) <- function(process, log = FALSE, ...) {
   processes <- process@processes
+  # Components with no weight are fed, but their values are never needed
+  keep <- process@weights > 0
   if (log) {
     # From the components' logs, so that large values do not overflow
-    paths <- component_paths(processes, log = TRUE)
+    paths <- component_paths(processes, log = TRUE, keep = keep)
     if (nrow(paths) == 0L) {
       return(numeric(0))
     }
-    return(log_weighted_sum(paths, process@weights))
+    return(log_weighted_sum(paths, process@weights[keep]))
   }
-  weighted_sum(component_paths(processes), process@weights)
+  weighted_sum(component_paths(processes, keep = keep), process@weights[keep])
 }
 
 S7::method(initial, mean_process) <- function(process, log = FALSE, ...) {
@@ -260,7 +273,7 @@ S7::method(initial, mean_process) <- function(process, log = FALSE, ...) {
   if (log) log(start) else start
 }
 
-S7::method(print, combined) <- function(x, ...) {
+print_combined <- function(x) {
   cat(x@description, "\n")
   for (i in seq_along(x@processes)) {
     weight <- if (S7::S7_inherits(x, mean_process)) {
