@@ -23,8 +23,9 @@ NULL
 #' Where A = β/(1-α) and B = (1-β)/α for Type I error α and Type II error β.
 #'
 #' `sprt()` is a shorthand. It returns the [sequential_test()] that watches the
-#' [product_process()] of the likelihood ratios, with `reject = above(B)` and
-#' `accept = below(A)`.
+#' [product_process()] of the likelihood ratios, with
+#' `reject = above(log(B), log = TRUE)` and
+#' `accept = below(log(A), log = TRUE)`.
 #'
 #' `value(test)` is the likelihood ratio, and `value(test, log = TRUE)` the
 #' log-likelihood ratio.
@@ -83,8 +84,9 @@ sprt <- function(log_likelihood_ratio_fn,
 
   sequential_test(
     likelihood_ratio,
-    # A = beta / (1 - alpha), B = (1 - beta) / alpha
-    reject = above((1 - beta) / alpha),
-    accept = below(beta / (1 - alpha))
+    # A = beta / (1 - alpha), B = (1 - beta) / alpha, compared on the log
+    # scale, where the log-likelihood ratios are added up
+    reject = above(log((1 - beta) / alpha), log = TRUE),
+    accept = below(log(beta / (1 - alpha)), log = TRUE)
   )
 }

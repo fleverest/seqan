@@ -81,7 +81,7 @@ s
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x5582b8d204c0>
+    ##  @ state            : <environment: 0x5580e502c488>
 
 ``` r
 as.list(s@state)
@@ -120,7 +120,7 @@ s
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x5582b8d204c0>
+    ##  @ state            : <environment: 0x5580e502c488>
 
 ``` r
 as.list(s@state)
@@ -216,7 +216,7 @@ str(n_seen)
     ## <seqan::counter>
     ##  @ stream     : NULL
     ##  @ description: chr "Data point counter"
-    ##  @ state      : <environment: 0x5582b6ffe978>
+    ##  @ state      : <environment: 0x5580e33000b8>
 
 ``` r
 as.list(n_seen@state)
@@ -396,6 +396,9 @@ stopping_time(above(1 / alpha) | after(25), wealth)
 ```
 
     ## [1] 25
+
+Thresholds are on the scale of `value()`. To compare the log of the
+value instead, say so: `above(log(20), log = TRUE)`.
 
 `stopped()` freezes a process at a stopping time. It follows the
 original up to that point and stays there afterwards:
@@ -661,8 +664,8 @@ wald
 
     ## Sequential test
     ## Process: Likelihood ratio 
-    ## Reject H0 when: value >= 19 
-    ## Accept H0 when: value <= 0.05263 
+    ## Reject H0 when: log value >= 2.944 
+    ## Accept H0 when: log value <= -2.944 
     ## Current value: 5.313 
     ## Number of observations: 10 
     ## Decision: continue
@@ -675,8 +678,8 @@ wald
 
     ## Sequential test
     ## Process: Likelihood ratio 
-    ## Reject H0 when: value >= 19 
-    ## Accept H0 when: value <= 0.05263 
+    ## Reject H0 when: log value >= 2.944 
+    ## Accept H0 when: log value <= -2.944 
     ## Current value: 25.59 
     ## Number of observations: 60 
     ## Stopping time: 39 

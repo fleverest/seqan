@@ -203,6 +203,9 @@ stopping_time(above(1 / alpha), wealth)
 stopping_time(above(1 / alpha) | after(25), wealth)
 ```
 
+Thresholds are on the scale of `value()`. To compare the log of the value
+instead, say so: `above(log(20), log = TRUE)`.
+
 `stopped()` freezes a process at a stopping time. It follows the original up
 to that point and stays there afterwards:
 

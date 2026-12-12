@@ -12,6 +12,8 @@ NULL
 #'   `threshold`.
 #' - `below(threshold)` fires the first time the value is at or below
 #'   `threshold`.
+#' - With `log = TRUE`, `above()` and `below()` compare the log of the value
+#'   with `threshold` instead.
 #' - `after(n)` fires at the `n`th observation.
 #' - `rule1 | rule2` fires as soon as either rule has fired (the earlier of the
 #'   two stopping times).
@@ -39,7 +41,19 @@ NULL
 #' Rules do not fire before any data: the value a process starts at is not
 #' part of its path.
 #'
-#' @param threshold A single number, on the scale of `value(process)`
+#' `above()` and `below()` compare on the scale you ask for, and nothing is
+#' converted behind your back: by default the values `value(process)` gives,
+#' and with `log = TRUE` the values `value(process, log = TRUE)` gives (or the
+#' log of the values, for a process without a `log` argument). The two can
+#' disagree in the last decimal place. A [product_process()] keeps its total
+#' as a log, so its values are rounded when they are converted back. If it
+#' matters whether a product sitting exactly on a threshold counts as having
+#' reached it, or the values are too large or small to be represented, give
+#' the threshold on the log scale: `above(log(20), log = TRUE)`.
+#'
+#' @param threshold A single number, on the scale of `value(process)`, or of
+#'   its log when `log = TRUE`
+#' @param log If `TRUE`, compare the log of the value with `threshold`
 #' @param n A whole number of observations, at least 1
 #' @param fires A function given the values of the process after each
 #'   observation so far (a numeric vector with one entry per observation, the
@@ -150,36 +164,48 @@ check_threshold <- function(threshold) {
   invisible(threshold)
 }
 
-# The first observation at which the path is on the far side of a threshold.
-# Processes that keep their values as logs are compared on the log scale.
-first_crossing <- function(process, threshold, crossed) {
-  if (has_log_scale(process) && threshold > 0) {
-    values <- path(process, log = TRUE)
-    threshold <- log(threshold)
-  } else {
-    values <- path(process)
+check_log <- function(log) {
+  if (!is.logical(log) || length(log) != 1L || is.na(log)) {
+    stop("`log` must be TRUE or FALSE.", call. = FALSE)
   }
+  invisible(log)
+}
+
+# The first observation at which the path, or its log, is on the far side of a
+# threshold.
+first_crossing <- function(process, threshold, crossed, log = FALSE) {
+  values <- path(process, log = log)
   hits <- which(crossed(values, threshold))
   if (length(hits) == 0L) NA_integer_ else hits[1L]
 }
 
 #' @rdname stopping_rule
 #' @export
-above <- function(threshold) {
+above <- function(threshold, log = FALSE) {
   check_threshold(threshold)
+  check_log(log)
   direct_rule(
-    first = function(process) first_crossing(process, threshold, `>=`),
-    label = paste("value >=", format(threshold, digits = 4))
+    first = function(process) first_crossing(process, threshold, `>=`, log),
+    label = threshold_label(">=", threshold, log)
   )
 }
 
 #' @rdname stopping_rule
 #' @export
-below <- function(threshold) {
+below <- function(threshold, log = FALSE) {
   check_threshold(threshold)
+  check_log(log)
   direct_rule(
-    first = function(process) first_crossing(process, threshold, `<=`),
-    label = paste("value <=", format(threshold, digits = 4))
+    first = function(process) first_crossing(process, threshold, `<=`, log),
+    label = threshold_label("<=", threshold, log)
+  )
+}
+
+threshold_label <- function(comparison, threshold, log) {
+  paste(
+    if (log) "log value" else "value",
+    comparison,
+    format(threshold, digits = 4)
   )
 }
 

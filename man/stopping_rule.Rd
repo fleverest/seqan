@@ -9,9 +9,9 @@
 \usage{
 stopping_rule(fires, label = "custom rule")
 
-above(threshold)
+above(threshold, log = FALSE)
 
-below(threshold)
+below(threshold, log = FALSE)
 
 after(n)
 }
@@ -23,7 +23,10 @@ latest last), returning \code{TRUE} if the rule fires at the latest one and
 
 \item{label}{A short description of the rule, used when printing}
 
-\item{threshold}{A single number, on the scale of \code{value(process)}}
+\item{threshold}{A single number, on the scale of \code{value(process)}, or of
+its log when \code{log = TRUE}}
+
+\item{log}{If \code{TRUE}, compare the log of the value with \code{threshold}}
 
 \item{n}{A whole number of observations, at least 1}
 }
@@ -39,6 +42,8 @@ fires.
 \code{threshold}.
 \item \code{below(threshold)} fires the first time the value is at or below
 \code{threshold}.
+\item With \code{log = TRUE}, \code{above()} and \code{below()} compare the log of the value
+with \code{threshold} instead.
 \item \code{after(n)} fires at the \code{n}th observation.
 \item \code{rule1 | rule2} fires as soon as either rule has fired (the earlier of the
 two stopping times).
@@ -66,6 +71,16 @@ stopping rule, but nothing is promised about error rates.
 
 Rules do not fire before any data: the value a process starts at is not
 part of its path.
+
+\code{above()} and \code{below()} compare on the scale you ask for, and nothing is
+converted behind your back: by default the values \code{value(process)} gives,
+and with \code{log = TRUE} the values \code{value(process, log = TRUE)} gives (or the
+log of the values, for a process without a \code{log} argument). The two can
+disagree in the last decimal place. A \code{\link[=product_process]{product_process()}} keeps its total
+as a log, so its values are rounded when they are converted back. If it
+matters whether a product sitting exactly on a threshold counts as having
+reached it, or the values are too large or small to be represented, give
+the threshold on the log scale: \code{above(log(20), log = TRUE)}.
 }
 \examples{
 # H0: a coin is fair, against heads having probability 0.7

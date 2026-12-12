@@ -410,8 +410,6 @@ S7::method(initial, product_process) <- function(process, log = FALSE, ...) {
   if (log) 0 else 1
 }
 
-S7::method(has_log_scale, product_process) <- function(process, ...) TRUE
-
 S7::method(value, product_process) <- function(process, n = 1L, log = FALSE,
                                                ...) {
   # On the natural scale by default, so the product starts at 1. The current

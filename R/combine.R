@@ -126,11 +126,6 @@ component_initials <- function(processes, log = FALSE) {
   vapply(processes, function(p) as.numeric(initial(p, log = log)), numeric(1))
 }
 
-# Compare on the log scale when every component keeps its values there.
-all_log_scale <- function(processes) {
-  all(vapply(processes, has_log_scale, logical(1)))
-}
-
 describe_components <- function(what, processes) {
   sprintf("%s of %d processes", what, length(processes))
 }
@@ -230,10 +225,6 @@ S7::method(n_obs, combined) <- function(process, ...) {
   nrow(component_paths(process@processes))
 }
 
-S7::method(has_log_scale, combined) <- function(process, ...) {
-  all_log_scale(process@processes)
-}
-
 S7::method(value, combined) <- function(process, n = 1L, log = FALSE, ...) {
   value_from_path(process, n = n, log = log)
 }
@@ -249,15 +240,15 @@ S7::method(initial, min_process) <- function(process, log = FALSE, ...) {
 
 S7::method(path, mean_process) <- function(process, log = FALSE, ...) {
   processes <- process@processes
-  if (log && all_log_scale(processes)) {
+  if (log) {
+    # From the components' logs, so that large values do not overflow
     paths <- component_paths(processes, log = TRUE)
     if (nrow(paths) == 0L) {
       return(numeric(0))
     }
     return(log_weighted_sum(paths, process@weights))
   }
-  values <- weighted_sum(component_paths(processes), process@weights)
-  if (log) log(values) else values
+  weighted_sum(component_paths(processes), process@weights)
 }
 
 S7::method(initial, mean_process) <- function(process, log = FALSE, ...) {

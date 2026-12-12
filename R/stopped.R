@@ -74,10 +74,6 @@ S7::method(leaves, stopped) <- function(process, ...) leaves(process@process)
 
 S7::method(n_obs, stopped) <- function(process, ...) n_obs(process@process)
 
-S7::method(has_log_scale, stopped) <- function(process, ...) {
-  has_log_scale(process@process)
-}
-
 S7::method(initial, stopped) <- function(process, log = FALSE, ...) {
   initial(process@process, log = log)
 }

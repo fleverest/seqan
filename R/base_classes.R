@@ -276,12 +276,6 @@ S7::method(initial, process) <- function(process, log = FALSE, ...) {
   if (log) log(start) else start
 }
 
-# Does the process keep its values on the log scale? If so, thresholds are
-# compared there, where a product that should sit exactly on a threshold does.
-has_log_scale <- S7::new_generic("has_log_scale", "process")
-
-S7::method(has_log_scale, process) <- function(process, ...) FALSE
-
 # The processes that actually consume data: the process itself, or for one
 # built from others, the ones underneath.
 leaves <- S7::new_generic("leaves", "process")

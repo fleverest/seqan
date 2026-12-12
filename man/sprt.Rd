@@ -43,8 +43,9 @@ Decision rules:
 Where A = β/(1-α) and B = (1-β)/α for Type I error α and Type II error β.
 
 \code{sprt()} is a shorthand. It returns the \code{\link[=sequential_test]{sequential_test()}} that watches the
-\code{\link[=product_process]{product_process()}} of the likelihood ratios, with \code{reject = above(B)} and
-\code{accept = below(A)}.
+\code{\link[=product_process]{product_process()}} of the likelihood ratios, with
+\code{reject = above(log(B), log = TRUE)} and
+\code{accept = below(log(A), log = TRUE)}.
 
 \code{value(test)} is the likelihood ratio, and \code{value(test, log = TRUE)} the
 log-likelihood ratio.
