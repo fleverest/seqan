@@ -1,17 +1,17 @@
-#' An e-variable for a batch of observations
+#' A factor for a batch of observations
 #'
 #' @description
-#' Marks an e-variable as applying to several observations at once: it takes a
-#' batch of `size` observations and returns a single e-value for all of them.
-#' Used with [e_process()], which holds observations back until a batch is
-#' complete.
+#' Marks a factor of a [product_process()] as applying to several observations
+#' at once: it takes a batch of `size` observations and returns a single value
+#' for all of them, such as an e-value.
+#' The process holds observations back until a batch is complete.
 #'
-#' @param e_variable A function mapping a batch of `size` observations (a
+#' @param factor A function mapping a batch of `size` observations (a
 #'   vector, or a matrix or data frame with one observation per row) to one
-#'   e-value.
+#'   value.
 #' @param size The number of observations in the batch.
 #' @param data Anything worth keeping about this batch, such as a fitted model
-#'   to warm-start the next one. It is stored in the e-process's batch log,
+#'   to warm-start the next one. It is stored in the process's batch log,
 #'   where a `conditional` function can read it back with [last_batch()].
 #' @return A `batch` object.
 #'
@@ -22,7 +22,7 @@
 #'   dbinom(sum(x), 10, 0.7) / dbinom(sum(x), 10, 0.5)
 #' }
 #'
-#' ep <- e_process(batch(heads_in_ten, size = 10))
+#' ep <- product_process(batch(heads_in_ten, size = 10))
 #' set.seed(1)
 #' update(ep, new_x = rbinom(25, 1, 0.7))
 #'
@@ -33,13 +33,13 @@
 #' @export
 batch <- S7::new_class("batch",
   properties = list(
-    e_variable = S7::class_function,
+    factor = S7::class_function,
     size = S7::class_integer,
     data = S7::class_any
   ),
-  constructor = function(e_variable, size, data = NULL) {
-    if (!is.function(e_variable)) {
-      stop("`e_variable` must be a function of a batch of observations.")
+  constructor = function(factor, size, data = NULL) {
+    if (!is.function(factor)) {
+      stop("`factor` must be a function of a batch of observations.")
     }
     if (!is.numeric(size) || length(size) != 1L || is.na(size) ||
           size < 1 || size != trunc(size)) {
@@ -47,7 +47,7 @@ batch <- S7::new_class("batch",
     }
     S7::new_object(
       S7::S7_object(),
-      e_variable = e_variable,
+      factor = factor,
       size = as.integer(size),
       data = data
     )
@@ -55,6 +55,6 @@ batch <- S7::new_class("batch",
 )
 
 S7::method(print, batch) <- function(x, ...) {
-  cat("E-variable for a batch of", x@size, "observations\n")
+  cat("Factor for a batch of", x@size, "observations\n")
   invisible(x)
 }

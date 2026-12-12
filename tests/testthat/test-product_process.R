@@ -1,9 +1,9 @@
 # Fair coin against p = 0.7: e-values 1.4 (heads) and 0.6 (tails)
 lr <- function(x) ifelse(x == 1, 0.7, 0.3) / 0.5
 
-test_that("e_process is the running product of e-values", {
+test_that("product_process is the running product of e-values", {
   x <- c(1, 1, 0, 1)
-  ep <- e_process(lr)
+  ep <- product_process(lr)
   update(ep, new_x = x)
 
   expect_equal(value(ep), prod(lr(x)))
@@ -14,12 +14,12 @@ test_that("e_process is the running product of e-values", {
   expect_identical(stopping_time(ep), NA_integer_)
 })
 
-test_that("e_process gives the same path however the data are batched", {
+test_that("product_process gives the same path however the data are batched", {
   x <- c(1, 0, 1, 1, 0, 1, 1, 1)
-  whole <- e_process(lr)
+  whole <- product_process(lr)
   update(whole, new_x = x)
 
-  pieces <- e_process(lr)
+  pieces <- product_process(lr)
   update(pieces, new_x = x[1:3])
   update(pieces, new_x = x[4])
   update(pieces, new_x = x[5:8])
@@ -27,9 +27,9 @@ test_that("e_process gives the same path however the data are batched", {
   expect_equal(value(pieces, Inf), value(whole, Inf))
 })
 
-test_that("e_process rejects when it first reaches 1 / alpha", {
+test_that("product_process rejects when it first reaches 1 / alpha", {
   # 1.4^9 = 20.7 is the first power of 1.4 above 20
-  ep <- e_process(lr, alpha = 0.05)
+  ep <- product_process(lr, alpha = 0.05)
   update(ep, new_x = rep(1, 8))
   expect_equal(decision(ep), "continue")
 
@@ -40,8 +40,8 @@ test_that("e_process rejects when it first reaches 1 / alpha", {
   expect_equal(ep@upper_threshold, log(20))
 })
 
-test_that("e_process freezes its decision but keeps accumulating", {
-  ep <- e_process(lr, alpha = 0.05)
+test_that("product_process freezes its decision but keeps accumulating", {
+  ep <- product_process(lr, alpha = 0.05)
   update(ep, new_x = rep(1, 9))
   update(ep, new_x = rep(0, 30))
 
@@ -51,13 +51,13 @@ test_that("e_process freezes its decision but keeps accumulating", {
   expect_equal(value(ep), 1.4^9 * 0.6^30)
 })
 
-test_that("e_process never accepts the null", {
-  ep <- e_process(lr)
+test_that("product_process never accepts the null", {
+  ep <- product_process(lr)
   update(ep, new_x = rep(0, 500))
   expect_equal(decision(ep), "continue")
 
   # Not even when the e-process hits zero
-  zero <- e_process(function(x) rep(0, length(x)))
+  zero <- product_process(function(x) rep(0, length(x)))
   update(zero, new_x = 1:3)
   expect_equal(value(zero), 0)
   expect_equal(decision(zero), "continue")
@@ -65,7 +65,7 @@ test_that("e_process never accepts the null", {
 
 test_that("an infinite e-value rejects and is absorbing", {
   e <- function(x) c(2, Inf, 0, 3)[x]
-  ep <- e_process(e)
+  ep <- product_process(e)
   update(ep, new_x = 1:4)
 
   expect_equal(value(ep, Inf), c(2, Inf, Inf, Inf))
@@ -78,14 +78,14 @@ test_that("an infinite e-value rejects and is absorbing", {
 
 test_that("a zero e-value is absorbing too", {
   e <- function(x) c(2, 0, Inf)[x]
-  ep <- e_process(e)
+  ep <- product_process(e)
   update(ep, new_x = 1:3)
 
   expect_equal(value(ep, Inf), c(2, 0, 0))
   expect_equal(decision(ep), "continue")
 })
 
-test_that("e_process uses an e-variable's log form when it offers one", {
+test_that("product_process uses an e-variable's log form when it offers one", {
   with_log_form <- S7::new_class(
     "with_log_form",
     parent = S7::class_function,
@@ -96,21 +96,21 @@ test_that("e_process uses an e-variable's log form when it offers one", {
     function(x) stop("should not be called"),
     log_f = function(x) log(lr(x))
   )
-  ep <- e_process(e)
+  ep <- product_process(e)
   update(ep, new_x = c(1, 0))
   expect_equal(value(ep), 1.4 * 0.6)
 
   # A NULL log form falls back to the function
-  ep <- e_process(with_log_form(lr, log_f = NULL))
+  ep <- product_process(with_log_form(lr, log_f = NULL))
   update(ep, new_x = c(1, 0))
   expect_equal(value(ep), 1.4 * 0.6)
 })
 
-test_that("e_process treats matrix rows as records", {
+test_that("product_process treats matrix rows as records", {
   # E-value of a row: twice the share of its first column
   e <- function(x) 2 * x[, 1] / rowSums(x)
   batches <- rbind(c(3, 1), c(1, 1), c(1, 3))
-  ep <- e_process(e)
+  ep <- product_process(e)
   update(ep, new_x = batches)
 
   expect_equal(n_obs(ep), 3)
@@ -123,7 +123,7 @@ test_that("conditional sees exactly the records before each one", {
     seen[[length(seen) + 1L]] <<- outcomes(ep)
     function(x) 1
   }
-  ep <- e_process(conditional = spy)
+  ep <- product_process(conditional = spy)
   update(ep, new_x = c(5, 6))
   update(ep, new_x = 7)
 
@@ -138,7 +138,7 @@ test_that("conditional gets past matrix records as rows", {
     function(x) 1
   }
   batches <- rbind(c(3, 1), c(1, 1), c(1, 3))
-  ep <- e_process(conditional = spy)
+  ep <- product_process(conditional = spy)
   update(ep, new_x = batches[1:2, ])
   update(ep, new_x = batches[3, , drop = FALSE])
 
@@ -157,7 +157,7 @@ test_that("a plug-in conditional matches the product computed by hand", {
   p_hat <- c(1 / 2, 2 / 3, 3 / 4, 3 / 5)
   by_hand <- cumprod(ifelse(x == 1, p_hat, 1 - p_hat) / 0.5)
 
-  ep <- e_process(conditional = plug_in)
+  ep <- product_process(conditional = plug_in)
   update(ep, new_x = x)
   expect_equal(value(ep, Inf), by_hand)
 })
@@ -170,7 +170,7 @@ test_that("a conditional null handles sampling without replacement", {
     p_alt <- (red_alt - sum(past)) / left
     function(x) ifelse(x == 1, p_alt / p_null, (1 - p_alt) / (1 - p_null))
   }
-  ep <- e_process(conditional = urn)
+  ep <- product_process(conditional = urn)
 
   # Two reds: (3/4)/(2/4) then (2/3)/(1/3)
   update(ep, new_x = c(1, 1))
@@ -184,13 +184,13 @@ test_that("a conditional null handles sampling without replacement", {
   expect_equal(stopping_time(ep), 3)
 })
 
-test_that("reset clears an e_process, including the past it has seen", {
+test_that("reset clears a product_process, including the past it has seen", {
   seen <- list()
   spy <- function(ep) {
     seen[[length(seen) + 1L]] <<- outcomes(ep)
     function(x) 30
   }
-  ep <- e_process(conditional = spy)
+  ep <- product_process(conditional = spy)
   update(ep, new_x = c(5, 6))
   expect_equal(decision(ep), "reject_H0")
 
@@ -205,9 +205,9 @@ test_that("reset clears an e_process, including the past it has seen", {
   expect_equal(seen[[3]], numeric(0))
 })
 
-test_that("e_process can be fed from a stream", {
+test_that("product_process can be fed from a stream", {
   x <- rep(1, 5)
-  ep <- e_process(lr, stream = Stream(VectorSource(x)))
+  ep <- product_process(lr, stream = stream(vector_source(x)))
   update(ep)
   expect_equal(n_obs(ep), 5)
 
@@ -216,37 +216,37 @@ test_that("e_process can be fed from a stream", {
   expect_equal(stopping_time(ep), 9)
 })
 
-test_that("e_process checks its arguments", {
-  expect_error(e_process(), "exactly one")
-  expect_error(e_process(lr, conditional = function(ep) lr), "exactly one")
-  expect_error(e_process(1), "function or a batch")
-  expect_error(e_process(conditional = 1), "must be a function")
-  expect_error(e_process(lr, alpha = 0), "alpha")
-  expect_error(e_process(lr, alpha = 1), "alpha")
+test_that("product_process checks its arguments", {
+  expect_error(product_process(), "exactly one")
+  expect_error(product_process(lr, conditional = function(ep) lr), "exactly one")
+  expect_error(product_process(1), "function or a batch")
+  expect_error(product_process(conditional = 1), "must be a function")
+  expect_error(product_process(lr, alpha = 0), "alpha")
+  expect_error(product_process(lr, alpha = 1), "alpha")
 })
 
-test_that("e_process rejects malformed e-values", {
+test_that("product_process rejects malformed e-values", {
   expect_error(
-    update(e_process(function(x) 1), new_x = 1:3),
-    "one e-value per record"
+    update(product_process(function(x) 1), new_x = 1:3),
+    "one factor per record"
   )
   expect_error(
-    update(e_process(function(x) rep(-1, length(x))), new_x = 1:3),
+    update(product_process(function(x) rep(-1, length(x))), new_x = 1:3),
     "non-negative"
   )
   expect_error(
-    update(e_process(function(x) rep(NA_real_, length(x))), new_x = 1:3),
+    update(product_process(function(x) rep(NA_real_, length(x))), new_x = 1:3),
     "missing"
   )
   expect_error(
-    update(e_process(conditional = function(ep) 2), new_x = 1:3),
+    update(product_process(conditional = function(ep) 2), new_x = 1:3),
     "function or a batch"
   )
 })
 
-test_that("a failed update leaves the e_process unchanged", {
+test_that("a failed update leaves the product_process unchanged", {
   e <- function(x) if (any(x < 0)) stop("bad data") else rep(2, length(x))
-  ep <- e_process(conditional = function(ep) e)
+  ep <- product_process(conditional = function(ep) e)
   update(ep, new_x = c(1, 2))
   expect_error(update(ep, new_x = c(3, -1)), "bad data")
 
@@ -256,8 +256,8 @@ test_that("a failed update leaves the e_process unchanged", {
   expect_equal(value(ep, Inf), c(2, 4, 8))
 })
 
-test_that("an e_process starts at 1", {
-  ep <- e_process(lr)
+test_that("a product_process starts at 1", {
+  ep <- product_process(lr)
   expect_identical(value(ep), 1)
   expect_identical(value(ep, log = TRUE), 0)
   expect_identical(value(ep, Inf), numeric(0))

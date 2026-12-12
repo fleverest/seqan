@@ -22,10 +22,10 @@ Config/roxygen2/version: 8.1.2
 Collate: 
     'base_classes.R'
     'batch.R'
+    'counter.R'
     'records.R'
     'threshold_test.R'
-    'e_process.R'
+    'product_process.R'
     'sources.R'
     'sprt.R'
-    'stats.R'
     'zzz.R'

@@ -15,9 +15,9 @@ kinds of building block:
 
 - a **source** says where the data live (a vector, a file),
 - a **stream** keeps track of how much of a source has been read, and
-- a **statistic** is updated with new data, fed to it directly or
-  fetched from a stream. Sequential **tests**, which can stop once they
-  reach a decision, are statistics too.
+- a **process** is updated with new data, fed to it directly or fetched
+  from a stream. Sequential **tests**, which can stop once they reach a
+  decision, are processes too.
 
 ## Installation
 
@@ -26,16 +26,16 @@ kinds of building block:
 remotes::install_github("fleverest/seqan")
 ```
 
-## Sources, streams and statistics
+## Sources, streams and processes
 
-These examples involve no testing: they show how data reach a statistic,
+These examples involve no testing: they show how data reach a process,
 using the simplest one there is, a counter.
 
 ### Using a local vector as a data source
 
 ``` r
 x <- c(4, 2, 1, 5, 3)
-src <- VectorSource(x)
+src <- vector_source(x)
 
 get_n(src, 1, 3)
 ```
@@ -59,7 +59,7 @@ get_length(src)
 str(src)
 ```
 
-    ## <seqan::VectorSource>
+    ## <seqan::vector_source>
     ##  @ description: chr "Vector 'x'"
     ##  @ expr       : symbol x
     ##  @ env        : <environment: R_GlobalEnv>
@@ -67,34 +67,34 @@ str(src)
 ### Using a stream
 
 ``` r
-stream <- Stream(source = src, transform_records = function(x) x + 1)
+s <- stream(source = src, transform_records = function(x) x + 1)
 
-stream
+s
 ```
 
-    ## <seqan::Stream>
-    ##  @ source           : <seqan::VectorSource>
+    ## <seqan::stream>
+    ##  @ source           : <seqan::vector_source>
     ##  .. @ description: chr "Vector 'x'"
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x564297f59368>
+    ##  @ state            : <environment: 0x556a4ed586e0>
 
 ``` r
-as.list(stream@state)
+as.list(s@state)
 ```
 
     ## $current_idx
     ## [1] 1
 
 ``` r
-fetch(stream)
+fetch(s)
 ```
 
     ## [1] 5 3 2 6 4
 
 ``` r
-fetch(stream)
+fetch(s)
 ```
 
     ## numeric(0)
@@ -102,25 +102,25 @@ fetch(stream)
 ``` r
 x <- c(x, c(8, 5))
 
-fetch(stream)
+fetch(s)
 ```
 
     ## [1] 9 6
 
 ``` r
-stream
+s
 ```
 
-    ## <seqan::Stream>
-    ##  @ source           : <seqan::VectorSource>
+    ## <seqan::stream>
+    ##  @ source           : <seqan::vector_source>
     ##  .. @ description: chr "Vector 'x'"
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x564297f59368>
+    ##  @ state            : <environment: 0x556a4ed586e0>
 
 ``` r
-as.list(stream@state)
+as.list(s@state)
 ```
 
     ## $current_idx
@@ -129,100 +129,100 @@ as.list(stream@state)
 ### Using a simple statistic, with no data source
 
 ``` r
-counter <- Counter()
+n_seen <- counter()
 
-counter
+n_seen
 ```
 
-    ## Counter Statistic
+    ## Counter
     ## Number of observations: 0 
     ## Stream attached: No
 
 ``` r
-value(counter)
+value(n_seen)
 ```
 
     ## integer(0)
 
 ``` r
-update(counter, new_x = c(2, 1, 7))
+update(n_seen, new_x = c(2, 1, 7))
 
-counter
+n_seen
 ```
 
-    ## Counter Statistic
+    ## Counter
     ## Number of observations: 3 
     ## Stream attached: No
 
 ``` r
-value(counter)  # current value
+value(n_seen)  # current value
 ```
 
     ## [1] 3
 
 ``` r
-value(counter, Inf)  # history of all values
+value(n_seen, Inf)  # history of all values
 ```
 
     ## [1] 1 2 3
 
 ``` r
-update(counter, new_x = c(-1, 5, 3))
-value(counter)
+update(n_seen, new_x = c(-1, 5, 3))
+value(n_seen)
 ```
 
     ## [1] 6
 
 ``` r
-value(counter, Inf)
+value(n_seen, Inf)
 ```
 
     ## [1] 1 2 3 4 5 6
 
 ``` r
-is_stopped(counter)  # always FALSE, since no stopping rule
+is_stopped(n_seen)  # always FALSE, since no stopping rule
 ```
 
     ## [1] FALSE
 
 ``` r
-reset(counter)
-value(counter)
+reset(n_seen)
+value(n_seen)
 ```
 
     ## integer(0)
 
 ``` r
-value(counter, Inf)
+value(n_seen, Inf)
 ```
 
     ## integer(0)
 
 ``` r
-update(counter, new_x = c(1, 3, 2))
-value(counter)
+update(n_seen, new_x = c(1, 3, 2))
+value(n_seen)
 ```
 
     ## [1] 3
 
 ``` r
-value(counter, Inf)
+value(n_seen, Inf)
 ```
 
     ## [1] 1 2 3
 
 ``` r
 # Peek inside...
-str(counter)
+str(n_seen)
 ```
 
-    ## <seqan::Counter>
+    ## <seqan::counter>
     ##  @ stream     : NULL
     ##  @ description: chr "Data point counter"
-    ##  @ state      : <environment: 0x5642999e0858>
+    ##  @ state      : <environment: 0x556a507fde40>
 
 ``` r
-as.list(counter@state)
+as.list(n_seen@state)
 ```
 
     ## $values
@@ -234,46 +234,46 @@ as.list(counter@state)
 ### Using a simple statistic, with a local data source
 
 ``` r
-reset(stream)
+reset(s)
 
-counter2 <- Counter(stream)
+n_seen2 <- counter(s)
 
-counter2
+n_seen2
 ```
 
-    ## Counter Statistic
+    ## Counter
     ## Number of observations: 0 
     ## Stream attached: Yes
 
 ``` r
-update(counter2)
+update(n_seen2)
 
-counter2
+n_seen2
 ```
 
-    ## Counter Statistic
+    ## Counter
     ## Number of observations: 7 
     ## Stream attached: Yes
 
 ``` r
-value(counter2)
+value(n_seen2)
 ```
 
     ## [1] 7
 
 ``` r
 x <- c(x, c(8, 9))
-update(counter2)
+update(n_seen2)
 
-counter2
+n_seen2
 ```
 
-    ## Counter Statistic
+    ## Counter
     ## Number of observations: 9 
     ## Stream attached: Yes
 
 ``` r
-value(counter2)
+value(n_seen2)
 ```
 
     ## [1] 9
@@ -295,16 +295,16 @@ rejects the null, below it accepts the null.
 ``` r
 llr <- function(x) ifelse(x == 1, log(0.7 / 0.5), log(0.3 / 0.5))
 
-sprt <- SPRT(llr, alpha = 0.05, beta = 0.05)
+test <- sprt(llr, alpha = 0.05, beta = 0.05)
 
 set.seed(37)
 flips <- rbinom(300, 1, 0.7)  # the coin really is biased
-update(sprt, new_x = flips[1:10])
+update(test, new_x = flips[1:10])
 
-sprt
+test
 ```
 
-    ## Sequential Probability Ratio Test
+    ## Sequential Probability Ratio sequential_test
     ## Current LLR: 1.6701 
     ## Decision thresholds: [ -2.9444 , 2.9444 ]
     ## Error rates: α = 0.05 , β = 0.05 
@@ -313,12 +313,12 @@ sprt
     ## Stream attached: No
 
 ``` r
-update(sprt, new_x = flips[11:60])
+update(test, new_x = flips[11:60])
 
-sprt
+test
 ```
 
-    ## Sequential Probability Ratio Test
+    ## Sequential Probability Ratio sequential_test
     ## Current LLR: 3.2424 
     ## Decision thresholds: [ -2.9444 , 2.9444 ]
     ## Error rates: α = 0.05 , β = 0.05 
@@ -344,19 +344,24 @@ your wealth reaches `1 / alpha`.
 
 Staking 40% of your wealth on heads multiplies it by 1.4 when heads
 comes up and by 0.6 when tails does. That multiplier is the *e-value* of
-the flip, and the function giving it is the *e-variable*:
+the flip, and the function giving it is the *e-variable*.
+
+In seqan this is a `product_process()`: the running product of one
+factor per flip. seqan only does the multiplying. When each factor is an
+e-variable given the flips before it, as here, the product is an
+e-process, and that is what makes the test valid:
 
 ``` r
 stake_40 <- function(x) ifelse(x == 1, 1.4, 0.6)
 
-fixed <- e_process(stake_40, alpha = 0.05)
+fixed <- product_process(stake_40, alpha = 0.05)
 update(fixed, new_x = flips[1:10])
 
 fixed
 ```
 
-    ## E-process
-    ## Current e-value: 5.313 
+    ## Product process
+    ## Current value: 5.313 
     ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 10 
     ## Decision: continue 
@@ -381,8 +386,8 @@ update(fixed, new_x = flips[11:300])
 fixed
 ```
 
-    ## E-process
-    ## Current e-value: 1.077e+14 
+    ## Product process
+    ## Current value: 1.077e+14 
     ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 300 
     ## Stopping time: 57 
@@ -414,14 +419,14 @@ plug_in <- function(ep) {
   function(x) ifelse(x == 1, 2 * p_hat, 2 * (1 - p_hat))
 }
 
-learned <- e_process(conditional = plug_in, alpha = 0.05)
+learned <- product_process(conditional = plug_in, alpha = 0.05)
 update(learned, new_x = flips)
 
 learned
 ```
 
-    ## E-process
-    ## Current e-value: 1.331e+13 
+    ## Product process
+    ## Current value: 1.331e+13 
     ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 300 
     ## Stopping time: 73 
@@ -440,7 +445,7 @@ pays a price for learning it, but would win against any bias, in either
 direction:
 
 ``` r
-tails_heavy <- e_process(conditional = plug_in, alpha = 0.05)
+tails_heavy <- product_process(conditional = plug_in, alpha = 0.05)
 update(tails_heavy, new_x = 1 - flips)
 stopping_time(tails_heavy)
 ```
@@ -448,7 +453,7 @@ stopping_time(tails_heavy)
     ## [1] 73
 
 ``` r
-unlucky <- e_process(stake_40, alpha = 0.05)
+unlucky <- product_process(stake_40, alpha = 0.05)
 update(unlucky, new_x = 1 - flips)
 decision(unlucky)
 ```
@@ -485,14 +490,14 @@ urn <- function(ep, n_balls = 100, red_null = 50, red_alt = 60) {
 
 draws <- sample(rep(c(1, 0), c(60, 40)))  # the urn really has 60 red balls
 
-ep <- e_process(conditional = urn, alpha = 0.05)
+ep <- product_process(conditional = urn, alpha = 0.05)
 update(ep, new_x = draws)
 
 ep
 ```
 
-    ## E-process
-    ## Current e-value: Inf 
+    ## Product process
+    ## Current value: Inf 
     ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 100 
     ## Stopping time: 72 
@@ -515,14 +520,14 @@ flips.
 ``` r
 heads_in_ten <- function(x) dbinom(sum(x), 10, 0.7) / dbinom(sum(x), 10, 0.5)
 
-batched <- e_process(batch(heads_in_ten, size = 10), alpha = 0.05)
+batched <- product_process(batch(heads_in_ten, size = 10), alpha = 0.05)
 update(batched, new_x = flips[1:25])
 
 batched
 ```
 
-    ## E-process
-    ## Current e-value: 2.222 
+    ## Product process
+    ## Current value: 2.222 
     ## Rejection threshold: 20 (alpha = 0.05 )
     ## Number of observations: 25 
     ## Decision: continue 
@@ -569,7 +574,7 @@ adaptive <- function(ep) {
   )
 }
 
-sized <- e_process(conditional = adaptive, alpha = 0.05)
+sized <- product_process(conditional = adaptive, alpha = 0.05)
 next_batch(sized)$size  # how many flips to collect first
 ```
 
@@ -584,10 +589,10 @@ stopping_time(sized)
     ## [1] 108
 
 ``` r
-head(batches(sized)[c("size", "n", "e_value", "value")])
+head(batches(sized)[c("size", "n", "factor", "value")])
 ```
 
-    ##   size   n     e_value        value
+    ##   size   n      factor        value
     ## 1    8   8   1.0000000 1.000000e+00
     ## 2   37  45   1.7991291 1.799129e+00
     ## 3   63 108 174.2856876 3.135625e+02
@@ -606,7 +611,7 @@ An e-variable is any function from a batch of records to their e-values,
 and a record can be a row of a matrix as well as an element of a vector.
 The e-variables built by the [ripr](https://github.com/fleverest/ripr)
 package are functions of this kind, with one row of counts per batch of
-observations, so they can be passed to `e_process()` as they are.
+observations, so they can be passed to `product_process()` as they are.
 
 ## Acknowledgements
 

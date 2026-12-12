@@ -1,36 +1,36 @@
-test_that("Counter has an empty history before any update", {
-  counter <- Counter()
+test_that("counter has an empty history before any update", {
+  n_seen <- counter()
 
-  expect_identical(value(counter), integer(0))
-  expect_identical(n_obs(counter), 0L)
-  expect_false(is_stopped(counter))
+  expect_identical(value(n_seen), integer(0))
+  expect_identical(n_obs(n_seen), 0L)
+  expect_false(is_stopped(n_seen))
 })
 
-test_that("Counter counts directly fed data", {
-  counter <- Counter()
-  update(counter, new_x = c(2, 1, 7))
-  update(counter, new_x = c(-1, 5))
+test_that("counter counts directly fed data", {
+  n_seen <- counter()
+  update(n_seen, new_x = c(2, 1, 7))
+  update(n_seen, new_x = c(-1, 5))
 
-  expect_equal(value(counter), 5)
-  expect_equal(value(counter, Inf), 1:5)
-  expect_equal(n_obs(counter), 5)
+  expect_equal(value(n_seen), 5)
+  expect_equal(value(n_seen, Inf), 1:5)
+  expect_equal(n_obs(n_seen), 5)
 
-  reset(counter)
-  expect_identical(value(counter), integer(0))
-  expect_identical(n_obs(counter), 0L)
+  reset(n_seen)
+  expect_identical(value(n_seen), integer(0))
+  expect_identical(n_obs(n_seen), 0L)
 })
 
-test_that("Counter counts data from a stream", {
+test_that("counter counts data from a stream", {
   x <- c(4, 2, 1)
-  counter <- Counter(Stream(VectorSource(x)))
+  n_seen <- counter(stream(vector_source(x)))
 
-  update(counter)
-  expect_equal(n_obs(counter), 3)
+  update(n_seen)
+  expect_equal(n_obs(n_seen), 3)
   x <- c(x, 8, 9)
-  update(counter)
-  expect_equal(n_obs(counter), 5)
+  update(n_seen)
+  expect_equal(n_obs(n_seen), 5)
 })
 
 test_that("update needs data from somewhere", {
-  expect_error(update(Counter()), "new_x")
+  expect_error(update(counter()), "new_x")
 })

@@ -4,10 +4,10 @@
 \alias{n_obs}
 \title{The number of data points processed so far}
 \usage{
-n_obs(stat, ...)
+n_obs(process, ...)
 }
 \arguments{
-\item{stat}{A Stat object}
+\item{process}{A process object}
 
 \item{...}{Additional arguments passed to methods}
 }

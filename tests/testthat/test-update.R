@@ -6,8 +6,8 @@ test_that("seqan does not mask stats::update", {
   expect_equal(length(coef(refit)), 1)
 })
 
-test_that("update returns the stat invisibly", {
-  counter <- Counter()
-  expect_invisible(update(counter, new_x = 1:2))
-  expect_identical(update(counter, new_x = 1:2), counter)
+test_that("update returns the process invisibly", {
+  n_seen <- counter()
+  expect_invisible(update(n_seen, new_x = 1:2))
+  expect_identical(update(n_seen, new_x = 1:2), n_seen)
 })

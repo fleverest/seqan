@@ -7,7 +7,7 @@
 log_increments(test, new_x, ...)
 }
 \arguments{
-\item{test}{A ThresholdTest object}
+\item{test}{A threshold_test object}
 
 \item{new_x}{New records: a vector, or a matrix or data frame with one
 record per row}
@@ -18,6 +18,6 @@ record per row}
 Numeric vector with one increment per record
 }
 \description{
-The extension point of \link{ThresholdTest}: how much each new record adds to the
+The extension point of \link{threshold_test}: how much each new record adds to the
 running total.
 }

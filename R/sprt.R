@@ -28,8 +28,8 @@ NULL
 #'   vectorised: given n records it returns n values.
 #' @param alpha Nominal Type I error rate (probability of rejecting H0 when true)
 #' @param beta Nominal Type II error rate (probability of accepting H0 when H1 is true)
-#' @param stream Optional [Stream] to fetch data from; `NULL` to feed data
-#'   directly with `update(sprt, new_x = data)`
+#' @param stream Optional [stream] to fetch data from; `NULL` to feed data
+#'   directly with `update(test, new_x = data)`
 #'
 #' @details
 #' The decision boundaries log(A) and log(B) are stored in the
@@ -44,20 +44,20 @@ NULL
 #'   x * log(p1/p0) + (1-x) * log((1-p1)/(1-p0))
 #' }
 #' 
-#' sprt <- SPRT(log_likelihood_ratio_fn = llr_fn, alpha = 0.05, beta = 0.05)
+#' test <- sprt(log_likelihood_ratio_fn = llr_fn, alpha = 0.05, beta = 0.05)
 #' 
 #' # Simulate data and test
 #' set.seed(123)
 #' data <- rbinom(100, 1, 0.7)  # True p = 0.7
-#' update(sprt, new_x = data)
-#' value(sprt)  # Current LLR
-#' decision(sprt)  # Check decision
-#' is_stopped(sprt)  # Check if decision made
-#' stopping_time(sprt)  # Check when decision was made
+#' update(test, new_x = data)
+#' value(test)  # Current LLR
+#' decision(test)  # Check decision
+#' is_stopped(test)  # Check if decision made
+#' stopping_time(test)  # Check when decision was made
 #' 
 #' @export
-SPRT <- S7::new_class("SPRT",
-  parent = ThresholdTest,
+sprt <- S7::new_class("sprt",
+  parent = threshold_test,
   properties = list(
     log_likelihood_ratio_fn = S7::class_function,
     alpha = S7::class_numeric,
@@ -84,18 +84,18 @@ SPRT <- S7::new_class("SPRT",
       lower_threshold = log(beta / (1 - alpha)),
       upper_threshold = log((1 - beta) / alpha),
       stream = stream,
-      description = "Sequential Probability Ratio Test",
+      description = "Sequential Probability Ratio sequential_test",
       state = threshold_state()
     )
   }
 )
 
-S7::method(log_increments, SPRT) <- function(test, new_x, ...) {
+S7::method(log_increments, sprt) <- function(test, new_x, ...) {
   test@log_likelihood_ratio_fn(new_x)
 }
 
-S7::method(print, SPRT) <- function(x, ...) {
-  cat("Sequential Probability Ratio Test\n")
+S7::method(print, sprt) <- function(x, ...) {
+  cat("Sequential Probability Ratio sequential_test\n")
   cat("Current LLR:", round(x@state$log_value, 4), "\n")
   cat("Decision thresholds: [", round(x@lower_threshold, 4), ",",
       round(x@upper_threshold, 4), "]\n")

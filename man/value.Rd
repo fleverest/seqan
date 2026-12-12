@@ -4,10 +4,10 @@
 \alias{value}
 \title{Get the statistic value(s)}
 \usage{
-value(stat, n = 1L, ...)
+value(process, n = 1L, ...)
 }
 \arguments{
-\item{stat}{A Stat object}
+\item{process}{A process object}
 
 \item{n}{Number of historical values to retrieve}
 

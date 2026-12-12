@@ -10,7 +10,7 @@ test_that("batch checks its arguments", {
 })
 
 test_that("a batched e-process holds observations until a batch completes", {
-  ep <- e_process(batch(parity, size = 3))
+  ep <- product_process(batch(parity, size = 3))
 
   update(ep, new_x = c(1, 1))
   expect_equal(n_pending(ep), 2)
@@ -27,7 +27,7 @@ test_that("a batched e-process holds observations until a batch completes", {
 })
 
 test_that("the history has one entry per observation, repeated mid-batch", {
-  ep <- e_process(batch(parity, size = 3))
+  ep <- product_process(batch(parity, size = 3))
   update(ep, new_x = c(1, 1, 0, 1, 0, 0, 2, 2, 2, 5))
 
   # Batch sums 2, 1, 6: e-values 2, 0.5, 2
@@ -39,10 +39,10 @@ test_that("the history has one entry per observation, repeated mid-batch", {
 
 test_that("batching gives the same path however the data arrive", {
   x <- c(1, 1, 0, 1, 0, 0, 2, 2, 2, 5, 1)
-  whole <- e_process(batch(parity, size = 3))
+  whole <- product_process(batch(parity, size = 3))
   update(whole, new_x = x)
 
-  drip <- e_process(batch(parity, size = 3))
+  drip <- product_process(batch(parity, size = 3))
   for (obs in x) update(drip, new_x = obs)
 
   expect_equal(value(drip, Inf), value(whole, Inf))
@@ -51,7 +51,7 @@ test_that("batching gives the same path however the data arrive", {
 })
 
 test_that("a batched rejection is timed at the completing observation", {
-  ep <- e_process(batch(function(x) 30, size = 4), alpha = 0.05)
+  ep <- product_process(batch(function(x) 30, size = 4), alpha = 0.05)
 
   update(ep, new_x = 1:3)
   expect_equal(decision(ep), "continue")
@@ -63,33 +63,33 @@ test_that("a batched rejection is timed at the completing observation", {
 })
 
 test_that("batches() logs each completed batch", {
-  ep <- e_process(batch(parity, size = 2, data = "kept"))
+  ep <- product_process(batch(parity, size = 2, data = "kept"))
   update(ep, new_x = c(1, 1, 1, 0, 3))
   log <- batches(ep)
 
   expect_s3_class(log, "data.frame")
   expect_equal(log$size, c(2L, 2L))
   expect_equal(log$n, c(2L, 4L))
-  expect_equal(log$e_value, c(2, 0.5))
+  expect_equal(log$factor, c(2, 0.5))
   expect_equal(log$value, c(2, 1))
   expect_equal(log$data, list("kept", "kept"))
 
   expect_equal(
     last_batch(ep),
-    list(size = 2L, n = 4L, e_value = 0.5, value = 1, data = "kept")
+    list(size = 2L, n = 4L, factor = 0.5, value = 1, data = "kept")
   )
 })
 
 test_that("an e-process with nothing logged reports that cleanly", {
-  ep <- e_process(batch(parity, size = 2))
+  ep <- product_process(batch(parity, size = 2))
   expect_null(outcomes(ep))
   expect_null(last_batch(ep))
   expect_equal(n_pending(ep), 0)
   expect_equal(nrow(batches(ep)), 0)
-  expect_named(batches(ep), c("size", "n", "e_value", "value", "data"))
+  expect_named(batches(ep), c("size", "n", "factor", "value", "data"))
 
   # A plain e-variable keeps no log at all
-  plain <- e_process(function(x) rep(2, length(x)))
+  plain <- product_process(function(x) rep(2, length(x)))
   update(plain, new_x = 1:3)
   expect_null(outcomes(plain))
   expect_equal(n_pending(plain), 0)
@@ -108,7 +108,7 @@ test_that("conditional can choose the batch size from the past", {
       data = list(next_size = sum(utils::tail(outcomes(ep), size)) + 3)
     )
   }
-  ep <- e_process(conditional = growing)
+  ep <- product_process(conditional = growing)
   update(ep, new_x = rep(1, 12))
 
   # The first batch is chosen with nothing scored, so it asks for 0 + 3 next
@@ -123,7 +123,7 @@ test_that("conditional is called once per batch", {
     calls <<- calls + 1L
     batch(parity, size = 3)
   }
-  ep <- e_process(conditional = counting)
+  ep <- product_process(conditional = counting)
 
   update(ep, new_x = 1)
   update(ep, new_x = 1)
@@ -146,7 +146,7 @@ test_that("conditional never sees observations waiting for their batch", {
     seen[[length(seen) + 1L]] <<- outcomes(ep)
     batch(parity, size = 2)
   }
-  ep <- e_process(conditional = spy)
+  ep <- product_process(conditional = spy)
   update(ep, new_x = 1:5)
 
   # Chosen with 0, 2 and 4 observations scored, though all 5 had arrived
@@ -161,7 +161,7 @@ test_that("conditional sees the current value and carried data mid-update", {
     carried[length(carried) + 1L] <<- list(last_batch(ep)$data)
     batch(function(x) 3, size = 2, data = length(values))
   }
-  ep <- e_process(conditional = spy)
+  ep <- product_process(conditional = spy)
   update(ep, new_x = 1:7)
 
   expect_equal(values, c(0, log(3), 2 * log(3), 3 * log(3)))
@@ -174,7 +174,7 @@ test_that("next_batch() chooses ahead of the data, once", {
     calls <<- calls + 1L
     batch(parity, size = 4, data = "plan")
   }
-  ep <- e_process(conditional = sized)
+  ep <- product_process(conditional = sized)
 
   expect_equal(next_batch(ep), list(size = 4L, data = "plan"))
   expect_equal(next_batch(ep)$size, 4L)
@@ -192,7 +192,7 @@ test_that("batches work on matrix rows", {
   # E-value of a batch: twice the share of the first column
   share <- function(x) 2 * sum(x[, 1]) / sum(x)
   rows <- rbind(c(3, 1), c(1, 1), c(1, 3), c(0, 2), c(4, 0))
-  ep <- e_process(batch(share, size = 2))
+  ep <- product_process(batch(share, size = 2))
   update(ep, new_x = rows)
 
   expect_equal(value(ep, Inf), c(1, 4 / 3, 4 / 3, 4 / 9, 4 / 9))
@@ -201,13 +201,13 @@ test_that("batches work on matrix rows", {
 })
 
 test_that("a batch e-variable must give a single e-value", {
-  ep <- e_process(batch(function(x) rep(2, length(x)), size = 3))
-  expect_error(update(ep, new_x = 1:3), "one e-value for its batch")
+  ep <- product_process(batch(function(x) rep(2, length(x)), size = 3))
+  expect_error(update(ep, new_x = 1:3), "one value for its batch")
 })
 
 test_that("a failed batched update leaves the e-process unchanged", {
   fussy <- function(x) if (any(x < 0)) stop("bad data") else 2
-  ep <- e_process(conditional = function(ep) batch(fussy, size = 2))
+  ep <- product_process(conditional = function(ep) batch(fussy, size = 2))
   update(ep, new_x = c(1, 2, 3))
 
   # The first new batch (3, 4) is fine; the second (5, -1) fails
@@ -222,7 +222,7 @@ test_that("a failed batched update leaves the e-process unchanged", {
 })
 
 test_that("reset clears batches and pending observations", {
-  ep <- e_process(batch(parity, size = 2))
+  ep <- product_process(batch(parity, size = 2))
   update(ep, new_x = 1:5)
   reset(ep)
 
@@ -235,7 +235,7 @@ test_that("reset clears batches and pending observations", {
   expect_equal(value(ep, Inf), c(1, 2))
 })
 
-test_that("the inspectors insist on an e_process", {
-  expect_error(outcomes(Counter()), "must be an e_process")
-  expect_error(batches(1), "must be an e_process")
+test_that("the inspectors insist on a product_process", {
+  expect_error(outcomes(counter()), "must be a product_process")
+  expect_error(batches(1), "must be a product_process")
 })

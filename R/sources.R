@@ -26,12 +26,12 @@ check_n <- function(n) {
 #'   (`my_list$data`).
 #' @param env The environment in which `x` is evaluated. Enclosing
 #'   environments are searched too.
-#' @return A VectorSource object.
+#' @return A vector_source object.
 #'
 #' @examples
 #'
 #' x <- c(1, 2, 3, 4, 5)
-#' src <- VectorSource(x)
+#' src <- vector_source(x)
 #'
 #' # Returns c(1, 2, 3)
 #' get_n(src, from = 1, n = 3)
@@ -39,8 +39,8 @@ check_n <- function(n) {
 #' get_rest(src, from = 4)
 #'
 #' @export
-VectorSource <- S7::new_class("VectorSource",
-  parent = Source,
+vector_source <- S7::new_class("vector_source",
+  parent = data_source,
   properties = list(
     expr = S7::class_language,
     env = S7::class_environment
@@ -49,7 +49,7 @@ VectorSource <- S7::new_class("VectorSource",
     force(env)
     expr <- substitute(x)
     if (is.character(expr)) {
-      # A variable name given as a string: VectorSource("our_data")
+      # A variable name given as a string: vector_source("our_data")
       expr <- as.name(expr)
     }
     if (!is.language(expr)) {
@@ -82,12 +82,12 @@ VectorSource <- S7::new_class("VectorSource",
   }
 )
 
-# The current contents of the vector behind a VectorSource.
+# The current contents of the vector behind a vector_source.
 vector_data <- function(source) {
   eval(source@expr, source@env)
 }
 
-S7::method(get_n, VectorSource) <- function(source, from, n, ...) {
+S7::method(get_n, vector_source) <- function(source, from, n, ...) {
   check_from(from)
   check_n(n)
   data <- vector_data(source)
@@ -97,14 +97,14 @@ S7::method(get_n, VectorSource) <- function(source, from, n, ...) {
   if (from > to) data[0L] else data[from:to]
 }
 
-S7::method(get_rest, VectorSource) <- function(source, from, ...) {
+S7::method(get_rest, vector_source) <- function(source, from, ...) {
   check_from(from)
   data <- vector_data(source)
   # Empty vector of the same type as the data once `from` is past the end
   if (from > length(data)) data[0L] else data[from:length(data)]
 }
 
-S7::method(get_length, VectorSource) <- function(source, ...) {
+S7::method(get_length, vector_source) <- function(source, ...) {
   length(vector_data(source))
 }
 
@@ -119,8 +119,8 @@ S7::method(get_length, VectorSource) <- function(source, ...) {
 #' @param filepath Character path to the file
 #'
 #' @export
-TextFileSource <- S7::new_class("TextFileSource",
-  parent = Source,
+text_file_source <- S7::new_class("text_file_source",
+  parent = data_source,
   properties = list(
     filepath = S7::class_character
   ),
@@ -174,17 +174,17 @@ count_lines <- function(filepath, chunk_size = 2^20) {
   n_lines + (last_byte != newline)
 }
 
-S7::method(get_length, TextFileSource) <- function(source, ...) {
+S7::method(get_length, text_file_source) <- function(source, ...) {
   count_lines(source@filepath)
 }
 
-S7::method(get_n, TextFileSource) <- function(source, from, n, ...) {
+S7::method(get_n, text_file_source) <- function(source, from, n, ...) {
   check_from(from)
   check_n(n)
   read_numeric_lines(source@filepath, from, n_lines = n)
 }
 
-S7::method(get_rest, TextFileSource) <- function(source, from, ...) {
+S7::method(get_rest, text_file_source) <- function(source, from, ...) {
   check_from(from)
   read_numeric_lines(source@filepath, from)
 }
