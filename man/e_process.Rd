@@ -8,15 +8,14 @@ e_process(e_variable = NULL, alpha = 0.05, conditional = NULL, stream = NULL)
 }
 \arguments{
 \item{e_variable}{A function mapping a batch of records to their e-values,
-one per record. A batch is a vector, or a matrix or data frame with one
-record per row.}
+one per record, or a \code{\link[=batch]{batch()}}. A batch of records is a vector, or a
+matrix or data frame with one record per row.}
 
 \item{alpha}{Type I error rate. The null hypothesis is rejected when the
 e-process reaches \code{1 / alpha}.}
 
-\item{conditional}{A function mapping the past records to an e-variable (a
-function as for \code{e_variable}) for the next record. Before the first record
-the past is empty.}
+\item{conditional}{A function of the e-process returning the e-variable (or
+\code{\link[=batch]{batch()}}) to use next. See the sections below.}
 
 \item{stream}{Optional \link{Stream} to fetch data from; \code{NULL} to feed data
 directly with \code{update(ep, new_x = data)}}
@@ -31,15 +30,15 @@ continues.
 \details{
 Give exactly one of \code{e_variable} and \code{conditional}:
 \itemize{
-\item \code{e_variable} uses the same e-variable for every record. This is valid when
-it is an e-variable for each record given the records before it, as it is
-for independent and identically distributed records.
-\item \code{conditional} chooses the e-variable for each record from the records
-before it. It is called before every record with the past outcomes, and
-must return an e-variable that is valid for the next record conditionally
-on them. Use it when the alternative is learned from the past, when the
-null for the next record depends on the past (e.g. sampling without
-replacement), or both.
+\item \code{e_variable} uses the same e-variable throughout. This is valid when it is
+an e-variable for each record given the records before it, as it is for
+independent and identically distributed records.
+\item \code{conditional} chooses each e-variable from what has happened so far. It is
+called with the e-process itself, and must return an e-variable that is
+valid conditionally on the observations already scored. Use it when the
+alternative is learned from the past, when the null for the next
+observation depends on the past (e.g. sampling without replacement), when
+the batch size is chosen as you go, or any mix of these.
 }
 
 seqan cannot check that what it is given really is an e-variable: the
@@ -59,6 +58,43 @@ e-process infinite from then on.
 \code{value()} returns the e-process itself; use \code{value(ep, log = TRUE)} for its
 logarithm.
 }
+\section{Batches}{
+
+An e-variable wrapped in \code{\link[=batch]{batch()}} gives one e-value for several
+observations. The e-process then holds observations back until the batch is
+complete:
+\itemize{
+\item The history has one entry per observation received. It changes only at the
+observation that completes a batch and repeats the previous value in
+between, because an incomplete batch carries no evidence.
+\item \code{stopping_time()} and \code{n_obs()} count observations, so a rejection is
+timed at the observation that completed the rejecting batch.
+\item \code{\link[=n_pending]{n_pending()}} is the number of observations waiting for their batch, and
+\code{\link[=batches]{batches()}} lists the completed ones.
+}
+}
+
+\section{Writing a conditional function}{
+
+\code{conditional} is called once for each batch (or each record, when it returns
+a plain e-variable), before any of that batch's observations are scored. It
+receives the e-process, from which it can read:
+\itemize{
+\item \code{\link[=outcomes]{outcomes()}}: the observations scored so far. Observations still waiting
+for their batch are never shown.
+\item \code{value(ep)} or \code{value(ep, log = TRUE)}: the e-process so far.
+\item \code{\link[=last_batch]{last_batch()}} and \code{\link[=batches]{batches()}}: the size, e-value and stored \code{data} of the
+completed batches.
+\item Its properties, such as \code{ep@alpha}.
+}
+
+It returns either a plain e-variable, for a single record, or a \code{\link[=batch]{batch()}},
+which fixes how many observations the next e-value will be based on and can
+carry \code{data} forward to later calls. \code{\link[=next_batch]{next_batch()}} asks for this choice
+ahead of the data, for instance to find out how many observations to
+collect next.
+}
+
 \examples{
 # A fixed e-variable (i.i.d. data).
 # H0: a coin is fair. The likelihood ratio against p = 0.7 is an e-variable.
@@ -73,7 +109,8 @@ stopping_time(ep)
 # Choosing the alternative from the past (i.i.d. data).
 # H0: a coin is fair. The alternative for the next flip is the smoothed
 # proportion of heads seen so far.
-plug_in <- function(past) {
+plug_in <- function(ep) {
+  past <- outcomes(ep)
   p_hat <- (sum(past) + 1) / (length(past) + 2)
   function(x) ifelse(x == 1, p_hat, 1 - p_hat) / 0.5
 }
@@ -88,7 +125,8 @@ stopping_time(ep)
 # An urn holds 100 balls. H0: exactly 50 are red; the alternative says 60.
 # Each draw removes a ball, so both hypotheses give the next draw a
 # probability that depends on what has already been drawn.
-urn <- function(past, n_balls = 100, red_null = 50, red_alt = 60) {
+urn <- function(ep, n_balls = 100, red_null = 50, red_alt = 60) {
+  past <- outcomes(ep)
   # Chance the next ball is red, if the urn started with `red` red balls
   p_red <- function(red) {
     min(max(red - sum(past), 0) / (n_balls - length(past)), 1)
@@ -106,5 +144,27 @@ stopping_time(ep)
 # Drawing a 51st red ball is impossible under the null, so the e-process
 # ends up infinite
 value(ep)
+
+# Choosing the batch size as you go.
+# H0: a coin is fair. Score the flips in batches, with the alternative taken
+# from the flips so far and each batch twice the size of the one before.
+doubling <- function(ep) {
+  past <- outcomes(ep)
+  p_hat <- (sum(past) + 1) / (length(past) + 2)
+  previous <- last_batch(ep)
+  size <- if (is.null(previous)) 8 else 2 * previous$size
+  batch(
+    function(x) dbinom(sum(x), size, p_hat) / dbinom(sum(x), size, 0.5),
+    size = size,
+    data = list(p_hat = p_hat)
+  )
+}
+
+ep <- e_process(conditional = doubling, alpha = 0.05)
+next_batch(ep)$size  # how many flips the first e-value needs
+set.seed(1)
+update(ep, new_x = rbinom(100, 1, 0.7))
+batches(ep)[c("size", "n", "e_value", "value")]
+n_pending(ep)
 
 }

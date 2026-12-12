@@ -71,7 +71,11 @@ reset_threshold_state <- function(state) {
   state$n <- 0L
   state$stopping_time <- NA_integer_
   state$decision <- "continue"
-  state$outcomes <- NULL # Past records, kept only by tests that need them
+  # Used only by tests that score records in batches (see e_process)
+  state$records <- NULL # Every record received, scored or not
+  state$n_scored <- 0L # How many of them belong to completed batches
+  state$current <- NULL # The batch now being filled
+  state$batches <- list() # Completed batches
   invisible(state)
 }
 
@@ -113,22 +117,54 @@ S7::method(update, ThresholdTest) <- function(object, new_x = NULL, ...) {
 
 update_threshold_test <- function(test, new_x = NULL) {
   state <- test@state
-  was_stopped <- is_stopped(test)
 
   new_x <- new_data(test, new_x)
-  n_new <- n_records(new_x)
-  if (n_new == 0L) {
+  if (n_records(new_x) == 0L) {
     return(invisible(test))
   }
 
+  # All or nothing: if anything fails part-way, put the state back as it was
+  snapshot <- as.list.environment(state, all.names = TRUE)
+  done <- FALSE
+  on.exit(
+    if (!done) {
+      rm(list = ls(state, all.names = TRUE), envir = state)
+      list2env(snapshot, envir = state)
+    }
+  )
+  consume(test, new_x)
+  done <- TRUE
+
+  invisible(test)
+}
+
+# Take in new records. By default all of them are scored at once with
+# `log_increments()`; tests that must work through the records in order
+# override this and call `record_increments()` as they go.
+consume <- S7::new_generic("consume", "test", function(test, new_x, ...) {
+  S7::S7_dispatch()
+})
+
+S7::method(consume, ThresholdTest) <- function(test, new_x, ...) {
   increments <- log_increments(test, new_x)
-  check_increments(increments, n_new)
+  check_increments(increments, n_records(new_x))
+  record_increments(test, increments)
+}
+
+# Add increments (one per record) to the running total, and note the first
+# threshold crossing if the test has not already stopped.
+record_increments <- function(test, increments) {
+  n_new <- length(increments)
+  if (n_new == 0L) {
+    return(invisible(test))
+  }
+  state <- test@state
   totals <- accumulate(state$log_value, increments)
 
   state$history <- c(state$history, totals)
   state$log_value <- totals[n_new]
 
-  if (!was_stopped) {
+  if (state$decision == "continue") {
     rejects <- totals >= test@upper_threshold
     accepts <- is.finite(test@lower_threshold) &
       totals <= test@lower_threshold

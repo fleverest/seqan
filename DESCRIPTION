@@ -21,6 +21,7 @@ Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.2
 Collate: 
     'base_classes.R'
+    'batch.R'
     'records.R'
     'threshold_test.R'
     'e_process.R'

@@ -119,8 +119,8 @@ test_that("e_process treats matrix rows as records", {
 
 test_that("conditional sees exactly the records before each one", {
   seen <- list()
-  spy <- function(past) {
-    seen[[length(seen) + 1L]] <<- past
+  spy <- function(ep) {
+    seen[[length(seen) + 1L]] <<- outcomes(ep)
     function(x) 1
   }
   ep <- e_process(conditional = spy)
@@ -133,8 +133,8 @@ test_that("conditional sees exactly the records before each one", {
 
 test_that("conditional gets past matrix records as rows", {
   seen <- list()
-  spy <- function(past) {
-    seen[[length(seen) + 1L]] <<- past
+  spy <- function(ep) {
+    seen[[length(seen) + 1L]] <<- outcomes(ep)
     function(x) 1
   }
   batches <- rbind(c(3, 1), c(1, 1), c(1, 3))
@@ -148,7 +148,8 @@ test_that("conditional gets past matrix records as rows", {
 })
 
 test_that("a plug-in conditional matches the product computed by hand", {
-  plug_in <- function(past) {
+  plug_in <- function(ep) {
+    past <- outcomes(ep)
     p_hat <- (sum(past) + 1) / (length(past) + 2)
     function(x) ifelse(x == 1, p_hat, 1 - p_hat) / 0.5
   }
@@ -162,7 +163,8 @@ test_that("a plug-in conditional matches the product computed by hand", {
 })
 
 test_that("a conditional null handles sampling without replacement", {
-  urn <- function(past, n_balls = 4, red_null = 2, red_alt = 3) {
+  urn <- function(ep, n_balls = 4, red_null = 2, red_alt = 3) {
+    past <- outcomes(ep)
     left <- n_balls - length(past)
     p_null <- (red_null - sum(past)) / left
     p_alt <- (red_alt - sum(past)) / left
@@ -184,8 +186,8 @@ test_that("a conditional null handles sampling without replacement", {
 
 test_that("reset clears an e_process, including the past it has seen", {
   seen <- list()
-  spy <- function(past) {
-    seen[[length(seen) + 1L]] <<- past
+  spy <- function(ep) {
+    seen[[length(seen) + 1L]] <<- outcomes(ep)
     function(x) 30
   }
   ep <- e_process(conditional = spy)
@@ -215,8 +217,9 @@ test_that("e_process can be fed from a stream", {
 
 test_that("e_process checks its arguments", {
   expect_error(e_process(), "exactly one")
-  expect_error(e_process(lr, conditional = function(past) lr), "exactly one")
-  expect_error(e_process(1), "functions")
+  expect_error(e_process(lr, conditional = function(ep) lr), "exactly one")
+  expect_error(e_process(1), "function or a batch")
+  expect_error(e_process(conditional = 1), "must be a function")
   expect_error(e_process(lr, alpha = 0), "alpha")
   expect_error(e_process(lr, alpha = 1), "alpha")
 })
@@ -235,14 +238,14 @@ test_that("e_process rejects malformed e-values", {
     "missing"
   )
   expect_error(
-    update(e_process(conditional = function(past) 2), new_x = 1:3),
-    "must be a function"
+    update(e_process(conditional = function(ep) 2), new_x = 1:3),
+    "function or a batch"
   )
 })
 
 test_that("a failed update leaves the e_process unchanged", {
   e <- function(x) if (any(x < 0)) stop("bad data") else rep(2, length(x))
-  ep <- e_process(conditional = function(past) e)
+  ep <- e_process(conditional = function(ep) e)
   update(ep, new_x = c(1, 2))
   expect_error(update(ep, new_x = c(3, -1)), "bad data")
 

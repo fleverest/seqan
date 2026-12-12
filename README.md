@@ -78,7 +78,7 @@ stream
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x559df03d4028>
+    ##  @ state            : <environment: 0x55d1be5155c8>
 
 ``` r
 as.list(stream@state)
@@ -117,7 +117,7 @@ stream
     ##  .. @ expr       : symbol x
     ##  .. @ env        : <environment: R_GlobalEnv> 
     ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x559df03d4028>
+    ##  @ state            : <environment: 0x55d1be5155c8>
 
 ``` r
 as.list(stream@state)
@@ -219,7 +219,7 @@ str(counter)
     ## <seqan::Counter>
     ##  @ stream     : NULL
     ##  @ description: chr "Data point counter"
-    ##  @ state      : <environment: 0x559df1d62778>
+    ##  @ state      : <environment: 0x55d1bffc3f98>
 
 ``` r
 as.list(counter@state)
@@ -399,7 +399,8 @@ decision and stopping time stay frozen, but your wealth keeps moving.
 Staking 40% is a good bet if the coin lands heads 70% of the time, which
 you would not normally know. Instead you can learn the stake as you go,
 using only the flips already seen. With `conditional`, the e-variable
-for each flip is chosen from the flips before it.
+for each flip is chosen from the flips before it: `conditional` is given
+the e-process, and `outcomes()` returns the flips it has scored so far.
 
 Here the stake follows the proportion of heads so far (smoothed, so that
 it starts at zero): if heads has come up a fraction `p_hat` of the time,
@@ -407,7 +408,8 @@ stake `2 * p_hat - 1` of your wealth on heads, or on tails when that is
 negative.
 
 ``` r
-plug_in <- function(past) {
+plug_in <- function(ep) {
+  past <- outcomes(ep)
   p_hat <- (sum(past) + 1) / (length(past) + 2)
   function(x) ifelse(x == 1, 2 * p_hat, 2 * (1 - p_hat))
 }
@@ -470,7 +472,8 @@ are. Balls are drawn without replacement, so each draw changes the
 chance that the next one is red, under both hypotheses.
 
 ``` r
-urn <- function(past, n_balls = 100, red_null = 50, red_alt = 60) {
+urn <- function(ep, n_balls = 100, red_null = 50, red_alt = 60) {
+  past <- outcomes(ep)
   # Chance the next ball is red, if the urn started with `red` red balls
   p_red <- function(red) {
     min(max(red - sum(past), 0) / (n_balls - length(past)), 1)
@@ -498,6 +501,105 @@ ep
 
 The wealth ends up infinite: drawing a 51st red ball is impossible under
 the null, which settles the matter.
+
+### Scoring observations in batches
+
+Some e-variables give a single e-value for a whole batch of
+observations. Wrap one in `batch()` to say how many observations it
+needs, and the e-process will hold observations back until the batch is
+complete.
+
+Here each e-value is the likelihood ratio of the number of heads in ten
+flips.
+
+``` r
+heads_in_ten <- function(x) dbinom(sum(x), 10, 0.7) / dbinom(sum(x), 10, 0.5)
+
+batched <- e_process(batch(heads_in_ten, size = 10), alpha = 0.05)
+update(batched, new_x = flips[1:25])
+
+batched
+```
+
+    ## E-process
+    ## Current e-value: 2.222 
+    ## Rejection threshold: 20 (alpha = 0.05 )
+    ## Number of observations: 25 
+    ## Decision: continue 
+    ## Stream attached: No 
+    ## Observations waiting for their batch: 5
+
+``` r
+value(batched, Inf)
+```
+
+    ##  [1] 1.000000 1.000000 1.000000 1.000000 1.000000 1.000000 1.000000 1.000000
+    ##  [9] 1.000000 5.312841 5.312841 5.312841 5.312841 5.312841 5.312841 5.312841
+    ## [17] 5.312841 5.312841 5.312841 2.221893 2.221893 2.221893 2.221893 2.221893
+    ## [25] 2.221893
+
+The path has one entry per flip, but only moves at the flip that
+completes a batch: an incomplete batch carries no evidence. Five flips
+are still waiting.
+
+`conditional` can return a `batch()` too, which lets it choose the size
+of each batch as it goes, and pass `data` on to the next call. It can
+base that choice on anything the e-process has done so far: the
+outcomes, its current value, and the log of completed batches.
+
+This bettor estimates the bias from the flips so far, and asks for
+roughly as many flips as that estimate suggests are still needed to
+reach the threshold.
+
+``` r
+adaptive <- function(ep) {
+  past <- outcomes(ep)
+  p_hat <- (sum(past) + 1) / (length(past) + 2)
+
+  # Expected log-wealth gained per flip, if the estimate is right
+  growth <- p_hat * log(2 * p_hat) + (1 - p_hat) * log(2 * (1 - p_hat))
+  wealth <- if (length(past) == 0) 1 else value(ep)
+  still_needed <- log(1 / ep@alpha) - log(wealth)
+  size <- if (length(past) == 0) 8 else ceiling(max(still_needed, 1) / growth)
+  size <- min(max(size, 4), 64)
+
+  batch(
+    function(x) dbinom(sum(x), size, p_hat) / dbinom(sum(x), size, 0.5),
+    size = size,
+    data = list(p_hat = p_hat)
+  )
+}
+
+sized <- e_process(conditional = adaptive, alpha = 0.05)
+next_batch(sized)$size  # how many flips to collect first
+```
+
+    ## [1] 8
+
+``` r
+update(sized, new_x = flips)
+
+stopping_time(sized)
+```
+
+    ## [1] 108
+
+``` r
+head(batches(sized)[c("size", "n", "e_value", "value")])
+```
+
+    ##   size   n     e_value        value
+    ## 1    8   8   1.0000000 1.000000e+00
+    ## 2   37  45   1.7991291 1.799129e+00
+    ## 3   63 108 174.2856876 3.135625e+02
+    ## 4   15 123  22.8292777 7.158404e+03
+    ## 5   12 135   0.7976771 5.710095e+03
+    ## 6   14 149  19.0332891 1.086819e+05
+
+Batching has a price: evidence only arrives when a batch completes, so
+this bettor stops later than the flip-by-flip ones above, at the end of
+its third batch. It is worth paying when the e-variable is expensive to
+build, or only exists for batches.
 
 ### Using e-variables from other packages
 
