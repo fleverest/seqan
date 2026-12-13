@@ -93,7 +93,9 @@ NULL
 stopping_rule <- S7::new_class("stopping_rule",
   properties = list(
     # Function of a process giving the first observation at which the rule
-    # fires, or NA if it has not fired yet
+    # fires, or NA if it has not fired yet. With `from`, the caller knows
+    # that the rule did not fire before observation `from`, and only the
+    # observations from there on need looking at.
     first = S7::class_function,
     label = S7::class_character
   ),
@@ -114,9 +116,9 @@ stopping_rule <- S7::new_class("stopping_rule",
 # The stopping time of a rule given as a function of the path so far: try each
 # observation in turn, showing the function only the path up to it.
 first_firing <- function(fires) {
-  function(process) {
+  function(process, from = 1L) {
     values <- path(process)
-    for (t in seq_along(values)) {
+    for (t in seq_along(values)[seq_along(values) >= from]) {
       fired <- fires(values[seq_len(t)])
       if (!is.logical(fired) || length(fired) != 1L || is.na(fired)) {
         stop("`fires` must return a single TRUE or FALSE.", call. = FALSE)
@@ -176,10 +178,20 @@ check_log <- function(log) {
 
 # The first observation at which the path, or its log, is on the far side of a
 # threshold.
-first_crossing <- function(process, threshold, crossed, log = FALSE) {
-  values <- path(process, log = log)
+first_crossing <- function(process, threshold, crossed, log = FALSE,
+                           from = 1L) {
+  if (from <= 1L) {
+    values <- path(process, log = log)
+    hits <- which(crossed(values, threshold))
+    return(if (length(hits) == 0L) NA_integer_ else hits[1L])
+  }
+  t <- n_obs(process)
+  if (t < from) {
+    return(NA_integer_)
+  }
+  values <- path_range(process, from, t, log = log)
   hits <- which(crossed(values, threshold))
-  if (length(hits) == 0L) NA_integer_ else hits[1L]
+  if (length(hits) == 0L) NA_integer_ else as.integer(from) - 1L + hits[1L]
 }
 
 #' @rdname stopping_rule
@@ -188,7 +200,9 @@ above <- function(threshold, log = FALSE) {
   check_threshold(threshold)
   check_log(log)
   direct_rule(
-    first = function(process) first_crossing(process, threshold, `>=`, log),
+    first = function(process, from = 1L) {
+      first_crossing(process, threshold, `>=`, log, from)
+    },
     label = threshold_label(">=", threshold, log)
   )
 }
@@ -199,7 +213,9 @@ below <- function(threshold, log = FALSE) {
   check_threshold(threshold)
   check_log(log)
   direct_rule(
-    first = function(process) first_crossing(process, threshold, `<=`, log),
+    first = function(process, from = 1L) {
+      first_crossing(process, threshold, `<=`, log, from)
+    },
     label = threshold_label("<=", threshold, log)
   )
 }
@@ -221,7 +237,9 @@ after <- function(n) {
   }
   n <- as.integer(n)
   direct_rule(
-    first = function(process) if (n_obs(process) >= n) n else NA_integer_,
+    first = function(process, from = 1L) {
+      if (n_obs(process) >= n) n else NA_integer_
+    },
     label = paste("observations >=", n)
   )
 }
@@ -229,8 +247,9 @@ after <- function(n) {
 # Whichever rule fires first
 S7::method(`|`, list(stopping_rule, stopping_rule)) <- function(e1, e2) {
   direct_rule(
-    first = function(process) {
-      times <- c(e1@first(process), e2@first(process))
+    first = function(process, from = 1L) {
+      # Neither rule has fired before the earlier of the two has
+      times <- c(e1@first(process, from), e2@first(process, from))
       if (all(is.na(times))) NA_integer_ else min(times, na.rm = TRUE)
     },
     label = sprintf("(%s) or (%s)", e1@label, e2@label)
@@ -240,7 +259,9 @@ S7::method(`|`, list(stopping_rule, stopping_rule)) <- function(e1, e2) {
 # Once both rules have fired
 S7::method(`&`, list(stopping_rule, stopping_rule)) <- function(e1, e2) {
   direct_rule(
-    first = function(process) {
+    first = function(process, from = 1L) {
+      # One of the rules may have fired before `from`, so both look at
+      # everything
       times <- c(e1@first(process), e2@first(process))
       if (anyNA(times)) NA_integer_ else max(times)
     },

@@ -277,17 +277,109 @@ S7::method(path, process) <- function(process, log = FALSE, ...) {
 }
 
 # A count of every time data has reached, or been cleared from, any process.
-# A process with no data of its own keeps the path it last worked out, and
-# reuses it for as long as this count has not moved.
+# A process with no data of its own is up to date for as long as this count
+# has not moved since it last looked at the processes it is built from.
 data_version <- new.env(parent = emptyenv())
 data_version$count <- 0
 # How many times anything has been reset: after a reset, data cannot be
 # assumed to continue what came before
 data_version$resets <- 0
+# How many epochs have been handed out (see "Incremental paths" below)
+data_version$epochs <- 0
 
 data_changed <- function() {
   data_version$count <- data_version$count + 1
   invisible(NULL)
+}
+
+# Incremental paths -----------------------------------------------------------
+#
+# A process built from other processes (a "composite") does not work its path
+# out afresh from all the data each time some arrive. It keeps what it has
+# already worked out and adds the values for the new observations only, at a
+# cost proportional to the number of new observations. Three internal
+# generics make that possible, and safe.
+#
+# * path_range(process, from, to, log) is path(process, log)[from:to], without
+#   building the whole path. `from <= to`, and both are observations the
+#   process has seen. A composite reads the new part of its inputs with this.
+#
+# * epoch(process) brings the process up to date with the data and returns a
+#   token saying which "edition" of its path that is. The contract:
+#
+#     if epoch(p) is identical() to what it was at an earlier moment, the path
+#     of p now begins with the whole of its path at that moment.
+#
+#   So a consumer that remembers the epoch of each of its inputs can tell "my
+#   input only grew" (same token: extend) from "my input's past may have
+#   changed" (new token: discard everything carried and start again from the
+#   first observation) with one identical() per input, and no comparison of
+#   paths. A process hands out a new token (new_epoch()) only when its earlier
+#   values may have changed, which is in exactly three cases:
+#
+#     1. Something was reset. Every composite compares `data_version$resets`
+#        with its value when it last started, and starts again if it has
+#        moved, whatever was reset. A process that receives data itself (a
+#        leaf) has that count as its epoch: its past changes in no other way.
+#     2. One of its inputs has a new epoch.
+#     3. It recomputed its whole path (combine(vectorised = TRUE), whose
+#        function sees whole paths and may make earlier values depend on later
+#        ones) and the result no longer begins with the path it had before.
+#        The old path is compared with the start of the new one, bit for bit.
+#        If they agree the epoch is kept, so that the processes downstream of
+#        a well-behaved vectorised function still extend.
+#
+# * The epoch is only ever looked at for the first time after the data
+#   change: each composite records `data_version$count` when it is brought up
+#   to date (`state$version`) and does nothing while that has not moved.
+#
+# The fields a composite keeps in its state:
+#
+#   version   data_version$count when it was last brought up to date
+#   resets    data_version$resets when it last started from the beginning
+#   seen      the epoch(s) of its input(s) at that time
+#   epoch     its own token
+#   values, t its stored path, where it stores one (see records.R)
+#   carry     whatever it needs to continue from observation t: a running
+#             total, the last few values of its input, ...
+#
+# Nothing in the state is changed until the new values have been worked out,
+# so an error raised part-way (by a user's function, say) leaves the process
+# as it was, not up to date, and the next read tries again and fails the same
+# way.
+#
+# Which composite does what:
+#
+#   derived_process (algebra.R)  lag(), running(), per-observation combine()
+#       and the summaries of a process store their path and extend it;
+#       combine(vectorised = TRUE) stores its path and recomputes it (case 3).
+#   product_process (product_process.R)  of a factor process, or applied to
+#       `x`: stores the log of its path and extends it.
+#   stopped (stopped.R)  stores only whether and when it stopped, and reads
+#       its values through to the process underneath.
+#   min_process, mean_process (algebra.R)  store nothing but their epoch, and
+#       work out any range of values from the same range of their components.
+
+new_epoch <- function() {
+  data_version$epochs <- data_version$epochs + 1
+  data_version$epochs
+}
+
+epoch <- S7::new_generic("epoch", "process")
+
+# A process that receives data itself only ever gains values, until a reset
+S7::method(epoch, process) <- function(process, ...) data_version$resets
+
+path_range <- S7::new_generic(
+  "path_range", "process",
+  function(process, from, to, log = FALSE, ...) {
+    S7::S7_dispatch()
+  }
+)
+
+S7::method(path_range, process) <- function(process, from, to, log = FALSE,
+                                            ...) {
+  take_records(path(process, log = log), from:to)
 }
 
 # The value before any data.
@@ -325,8 +417,18 @@ distinct_leaves <- function(processes) {
   distinct
 }
 
+# The distinct leaves of one process. What a process is built from never
+# changes, so they are found once and kept in its state.
+own_leaves <- function(object) {
+  state <- object@state
+  if (is.null(state$leaf_cache)) {
+    state$leaf_cache <- distinct_leaves(list(object))
+  }
+  state$leaf_cache
+}
+
 update_leaves <- function(object, new_x = NULL, settle = NULL) {
-  found <- distinct_leaves(list(object))
+  found <- own_leaves(object)
   if (is.null(settle)) {
     for (leaf in found) {
       update(leaf, new_x = new_x)
@@ -363,7 +465,7 @@ update_leaves <- function(object, new_x = NULL, settle = NULL) {
 }
 
 reset_leaves <- function(object) {
-  for (leaf in distinct_leaves(list(object))) {
+  for (leaf in own_leaves(object)) {
     reset(leaf)
   }
   invisible(object)
@@ -371,6 +473,17 @@ reset_leaves <- function(object) {
 
 # value() for a process defined through its path.
 value_from_path <- function(process, n = 1L, log = FALSE) {
+  # The last few values are read on their own, not cut from the whole path
+  if (is.numeric(n) && length(n) == 1L && is.finite(n) && n >= 1 &&
+        n == trunc(n)) {
+    t <- n_obs(process)
+    if (t >= 1L) {
+      values <- path_range(process, max(t - n + 1L, 1L), t, log = log)
+      if (!is_tabular(values)) {
+        return(values)
+      }
+    }
+  }
   values <- path(process, log = log)
   if (n == 1L && length(values) == 0L) {
     return(initial(process, log = log))

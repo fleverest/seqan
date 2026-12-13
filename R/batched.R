@@ -398,9 +398,11 @@ consume_or_restore <- function(process, new_x) {
   invisible(process)
 }
 
-# Bring a batched process up to date with `x`. The values not yet seen are
-# taken in and scored. Nothing happens while this is already under way, which
-# is when `conditional` reads the process.
+# Bring a batched process up to date with `x`, as described under
+# "Incremental paths" in base_classes.R: the values of `x` not yet seen are
+# taken in and scored, or all of them from the start if the past of `x` may
+# have changed. Nothing happens while this is already under way, which is when
+# `conditional` reads the process.
 catch_up <- function(process) {
   state <- process@state
   if (isTRUE(state$catching_up) ||
@@ -410,18 +412,21 @@ catch_up <- function(process) {
   state$catching_up <- TRUE
   on.exit(state$catching_up <- FALSE)
 
-  if (!identical(state$resets, data_version$resets)) {
-    # Something was reset, so what `x` holds may not continue what was seen
+  x <- process@x
+  seen <- input_epoch(x)
+  t <- as.integer(input_clock(x))
+  if (!identical(state$resets, data_version$resets) ||
+        !identical(state$seen, seen) || t < state$t) {
+    # Something was reset, or the earlier values of `x` may have changed, so
+    # what `x` holds may not continue what was scored
     reset_batched_state(state)
     state$catching_up <- TRUE
     state$resets <- data_version$resets
+    state$seen <- seen
+    state$epoch <- new_epoch()
   }
-  values <- path(process@x)
-  n_values <- n_records(values)
-  if (n_values > state$t) {
-    consume_or_restore(
-      process, take_records(values, (state$t + 1L):n_values)
-    )
+  if (t > state$t) {
+    consume_or_restore(process, input_range(x, state$t + 1L, t))
   }
   state$version <- data_version$count
   invisible(process)
@@ -494,6 +499,19 @@ S7::method(path, batched) <- function(process, log = FALSE, ...) {
   catch_up(process)
   log_factors <- log_history(process@state)
   if (log) log_factors else exp(log_factors)
+}
+
+S7::method(path_range, batched) <- function(process, from, to, log = FALSE,
+                                           ...) {
+  catch_up(process)
+  log_factors <- process@state$history[from:to]
+  if (log) log_factors else exp(log_factors)
+}
+
+# See "Incremental paths" in base_classes.R
+S7::method(epoch, batched) <- function(process, ...) {
+  catch_up(process)
+  process@state$epoch
 }
 
 S7::method(initial, batched) <- function(process, log = FALSE, ...) {
