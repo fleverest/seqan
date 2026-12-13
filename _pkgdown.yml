@@ -6,6 +6,7 @@ articles:
 - title: Guides
   navbar: ~
   contents:
+  - seqan
   - building-test-processes
   - notation
 
