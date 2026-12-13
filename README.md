@@ -752,6 +752,8 @@ all.equal(value(built, Inf), value(learned, Inf))
 `vignette("building-test-processes")` uses the same pieces to build the
 ALPHA martingale for sampling without replacement, and then a
 risk-limiting audit of a plurality election, with a diagram of each.
+`vignette("notation")` gives the mathematics that each function stands
+for, side by side with the code.
 
 ### Using e-variables from other packages
 
