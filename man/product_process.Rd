@@ -25,6 +25,8 @@ with \code{stream}, nor with a \code{factor} that is a process.}
 }
 \description{
 The running product of one factor per record (or per batch of records).
+With a function \code{f} as the factor, \code{M <- product_process(f)} is
+\deqn{M_0 = 1, \quad M_t = \prod_{i \le t} f(X_i)}{M_0 = 1, M_t = f(X_1) * ... * f(X_t)}
 
 Its main use is as an e-process. When every factor is an e-variable given
 what came before it, the product is an e-process (a test supermartingale).
@@ -70,15 +72,23 @@ logarithm. The product starts at 1, so that is its value before any data.
 \section{Batches}{
 
 A factor wrapped in \code{\link[=batch]{batch()}} gives one value for several observations. The
-process then holds observations back until the batch is complete:
+process then holds observations back until the batch is complete. Batch
+\eqn{k} has size \eqn{s_k}, is completed by observation
+\deqn{n_k = s_1 + \dots + s_k, \quad n_0 = 0}{n_k = s_1 + ... + s_k, n_0 = 0}
+and has factor \eqn{E_k}, computed from
+\eqn{X_{n_{k-1}+1}, \dots, X_{n_k}}. The product moves only when a batch
+completes:
+\deqn{M_t = \prod_{k : n_k \le t} E_k}{M_t = product of E_k over the batches k with n_k <= t}
 \itemize{
 \item The history has one entry per observation received. It changes only at the
 observation that completes a batch and repeats the previous value in
 between, because an incomplete batch carries no evidence.
 \item \code{n_obs()} counts observations, so a stopping rule fires at the
 observation that completed the batch which triggered it.
-\item \code{\link[=n_pending]{n_pending()}} is the number of observations waiting for their batch, and
-\code{\link[=batches]{batches()}} lists the completed ones.
+\item \code{\link[=n_pending]{n_pending()}} is the number of observations waiting for their batch,
+\eqn{t - n_K} once \eqn{K} batches are complete, and \code{\link[=batches]{batches()}} lists
+the completed ones: one row per \eqn{k}, giving \eqn{s_k}, \eqn{n_k},
+\eqn{E_k} and \eqn{M_{n_k}}.
 }
 }
 
@@ -87,7 +97,9 @@ observation that completed the batch which triggered it.
 The factor can itself be a process, built from other processes with
 \code{\link[=observations]{observations()}}, \code{\link[=lag.process]{lag()}}, \code{\link[=combine]{combine()}} and the running
 summaries. The product is then worked out from the values of that process,
-and takes its data through it: \code{update()} passes the data down to the
+so that \code{B <- product_process(A)} is
+\deqn{B_0 = 1, \quad B_t = \prod_{i \le t} A_i}{B_0 = 1, B_t = A_1 * ... * A_t}
+and it takes its data through \code{A}: \code{update()} passes the data down to the
 observations underneath. Use this when each factor depends on quantities
 that are cheap to keep up to date, such as a running mean of the earlier
 observations. \code{vignette("building-test-processes")} builds the ALPHA
@@ -104,7 +116,7 @@ process \code{x} in place of data of its own. The values of \code{x} are scored
 exactly as data would be, so batches, \code{conditional} and the functions for
 inspecting them all work, and \code{\link[=outcomes]{outcomes()}} gives the values of \code{x} scored
 so far. \code{update()} passes the data down to the observations underneath
-\code{x}.
+\code{x}. With \code{x = A}, read \eqn{A_i} for \eqn{X_i} in every formula above.
 
 Use this to give a batched or adaptive product the same recoded
 observations as other processes: for instance, each of several products
@@ -118,20 +130,23 @@ as \code{product_process(combine(f, x, vectorised = TRUE))}.
 
 \code{conditional} is called once for each batch (or each record, when it returns
 a plain factor), before any of that batch's observations are scored. It
-receives the process, from which it can read:
+receives the process, from which it can read, when choosing batch \eqn{k}:
 \itemize{
-\item \code{\link[=outcomes]{outcomes()}}: the observations scored so far. Observations still waiting
-for their batch are never shown.
-\item \code{value(ep)} or \code{value(ep, log = TRUE)}: the product so far.
+\item \code{\link[=outcomes]{outcomes()}}: the observations scored so far,
+\eqn{X_1, \dots, X_{n_{k-1}}}. Observations still waiting for their
+batch are never shown.
+\item \code{value(ep)} or \code{value(ep, log = TRUE)}: the product so far,
+\eqn{M_{n_{k-1}}}.
 \item \code{\link[=last_batch]{last_batch()}} and \code{\link[=batches]{batches()}}: the size, factor and stored \code{data} of the
-completed batches.
+completed batches, so \code{last_batch(ep)$size} is \eqn{s_{k-1}} and
+\code{last_batch(ep)$factor} is \eqn{E_{k-1}}.
 }
 
-It returns either a plain factor, for a single record, or a \code{\link[=batch]{batch()}},
-which fixes how many observations the next factor will be based on and can
-carry \code{data} forward to later calls. \code{\link[=next_batch]{next_batch()}} asks for this choice
-ahead of the data, for instance to find out how many observations to
-collect next.
+It returns either a plain factor, for a single record, or a \code{\link[=batch]{batch()}}
+giving \eqn{E_k} and \eqn{s_k}, which fixes how many observations the
+next factor will be based on and can carry \code{data} forward to later calls.
+\code{\link[=next_batch]{next_batch()}} asks for this choice ahead of the data, for instance to find
+out how many observations to collect next.
 
 The process does not know what it will be tested against. A conditional
 function that needs a threshold or an error rate, say to judge how much
@@ -216,7 +231,7 @@ n_pending(ep)
 # the flips so far, and bet accordingly against a fair coin.
 flips <- observations()
 guess <- combine(
-  \(heads, n) (heads + 1) / (n + 2),
+  \(heads, t) (heads + 1) / (t + 2),
   running_sum(flips), counter(flips)
 )
 bet <- combine(

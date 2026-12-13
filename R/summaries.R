@@ -12,7 +12,8 @@ NULL
 #'
 #' @description
 #' A simple process that counts the number of records seen so far: the
-#' elements of a vector, or the rows of a matrix or data frame.
+#' elements of a vector, or the rows of a matrix or data frame. `C <- counter(A)`
+#' is \eqn{C_t = t}, with \eqn{C_0 = 0}.
 #'
 #' @inheritParams running_summaries
 #' @return A [process].
@@ -103,9 +104,13 @@ S7::method(n_obs, counter_leaf) <- function(process, ...) {
 #' Processes that track the sum, the mean and the variance of the values seen
 #' so far.
 #'
-#' - `running_sum()`: the sum of the values so far.
-#' - `running_mean()`: their mean.
-#' - `running_variance()`: their variance.
+#' - `running_sum()`: the sum of the values so far. `S <- running_sum(A)` is
+#'   \deqn{S_t = \sum_{i \le t} A_i}{S_t = A_1 + ... + A_t}
+#' - `running_mean()`: their mean. `B <- running_mean(A)` is
+#'   \deqn{B_t = \frac{1}{t} \sum_{i \le t} A_i}{B_t = (A_1 + ... + A_t) / t}
+#' - `running_variance()`: their variance. With \eqn{B} the running mean,
+#'   `V <- running_variance(A)` is
+#'   \deqn{V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2}{V_t = ((A_1 - B_t)^2 + ... + (A_t - B_t)^2) / t}
 #'
 #' Each summarises either the data it is fed, directly or from a [stream], or
 #' another [process], such as [observations()] or scores made from them with
@@ -122,7 +127,8 @@ S7::method(n_obs, counter_leaf) <- function(process, ...) {
 #' observation.
 #'
 #' Before any data the mean and the variance are `NaN`, as
-#' `mean(numeric(0))` is, and the sum is 0.
+#' `mean(numeric(0))` is, and the sum is 0: \eqn{S_0 = 0}, while \eqn{B_0}
+#' and \eqn{V_0} are undefined.
 #'
 #' Observations must be numeric and are taken one element at a time. Missing
 #' values are an error.
@@ -338,7 +344,9 @@ S7::method(print, running_variance_leaf) <- function(x, ...) {
 #' A process for sampling without replacement from a population of known size.
 #' Given the mean of the whole population, it tracks the mean of the part that
 #' has not been sampled yet: what is left of the population total, divided by
-#' how many members are left.
+#' how many members are left. `R <- remaining_mean(A, pop_size = N, pop_mean = mu)`
+#' is
+#' \deqn{R_t = \frac{N \mu - \sum_{i \le t} A_i}{N - t}}{R_t = (N * mu - (A_1 + ... + A_t)) / (N - t)}
 #'
 #' @details
 #' The usual use is with a *hypothesised* population mean. If the null
@@ -346,8 +354,8 @@ S7::method(print, running_variance_leaf) <- function(x, ...) {
 #' then after each draw this process gives the mean the null implies for the
 #' values still to be drawn, which is the null mean for the next observation.
 #'
-#' Before any data its value is `pop_mean`. Once the whole population has been
-#' sampled nothing is left, and the value is `NaN`. Feeding it more
+#' Before any data its value is `pop_mean`, \eqn{R_0 = \mu}. Once the whole
+#' population has been sampled nothing is left, and the value is `NaN`. Feeding it more
 #' observations than the population holds is an error.
 #'
 #' If the observations are not really draws from a population with that mean,

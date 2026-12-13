@@ -10,7 +10,7 @@ stopping_time(x, ...)
 \item{x}{A \code{\link[=sequential_test]{sequential_test()}}, a \code{\link[=stopped]{stopped()}} process or a \link{stopping_rule}}
 
 \item{...}{For a stopping rule, the \link{process} to apply it to:
-\code{stopping_time(rule, process)}. Nothing otherwise.}
+\code{stopping_time(tau, process)}. Nothing otherwise.}
 }
 \value{
 Integer giving the number of observations processed at the stopping

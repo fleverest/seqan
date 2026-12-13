@@ -22,6 +22,13 @@ directly}
 Abstract base class for sequential statistics: processes whose value is
 updated as data arrive, such as a count, a running mean or a running
 product.
+
+In the notation of \code{vignette("notation")}, a process \eqn{A} is a sequence
+\eqn{A_1, A_2, \dots} in which \eqn{A_t} depends only on the first
+\eqn{t} observations \eqn{X_1, \dots, X_t}. \code{value(A)} is \eqn{A_t} for
+the current \eqn{t}, \code{n_obs(A)} is \eqn{t}, and \code{value(A, Inf)} is the
+path \eqn{A_1, \dots, A_t}. Before any data, \code{value(A)} is the starting
+value \eqn{A_0}, where there is one.
 }
 \details{
 A process can be fed in two ways:

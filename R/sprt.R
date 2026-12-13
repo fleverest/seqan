@@ -9,23 +9,26 @@ NULL
 #' one hypothesis or the other.
 #'
 #' @details
-#' The SPRT tests H0: θ = θ0 vs H1: θ = θ1 by following the likelihood ratio
+#' The SPRT tests \eqn{H_0: \theta = \theta_0} vs
+#' \eqn{H_1: \theta = \theta_1} by following the likelihood ratio
+#' \deqn{M_t = \prod_{i \le t} \frac{f_1(X_i)}{f_0(X_i)}}{M_t = f1(X_1) / f0(X_1) * ... * f1(X_t) / f0(X_t)}
 #'
-#'   LR = prod(f1(x_i) / f0(x_i))
-#'
-#' where f0 and f1 are the likelihood functions under H0 and H1.
+#' where \eqn{f_0} and \eqn{f_1} are the likelihood functions under
+#' \eqn{H_0} and \eqn{H_1}, and \eqn{M_0 = 1}.
 #'
 #' Decision rules:
-#' - If LR >= B, reject H0 (accept H1)
-#' - If LR <= A, accept H0 (reject H1)
+#' - If \eqn{M_t \ge b}, reject H0 (accept H1)
+#' - If \eqn{M_t \le a}, accept H0 (reject H1)
 #' - Otherwise, continue sampling
 #'
-#' Where A = β/(1-α) and B = (1-β)/α for Type I error α and Type II error β.
+#' Where
+#' \deqn{a = \frac{\beta}{1 - \alpha}, \quad b = \frac{1 - \beta}{\alpha}}{a = beta / (1 - alpha), b = (1 - beta) / alpha}
+#' for Type I error \eqn{\alpha} and Type II error \eqn{\beta}.
 #'
 #' `sprt()` is a shorthand. It returns the [sequential_test()] that watches the
 #' [product_process()] of the likelihood ratios, with
-#' `reject = above(log(B), log = TRUE)` and
-#' `accept = below(log(A), log = TRUE)`.
+#' `reject = above(log(b), log = TRUE)` and
+#' `accept = below(log(a), log = TRUE)`.
 #'
 #' `value(test)` is the likelihood ratio, and `value(test, log = TRUE)` the
 #' log-likelihood ratio.
@@ -84,7 +87,7 @@ sprt <- function(log_likelihood_ratio_fn,
 
   sequential_test(
     likelihood_ratio,
-    # A = beta / (1 - alpha), B = (1 - beta) / alpha, compared on the log
+    # a = beta / (1 - alpha), b = (1 - beta) / alpha, compared on the log
     # scale, where the log-likelihood ratios are added up
     reject = above(log((1 - beta) / alpha), log = TRUE),
     accept = below(log(beta / (1 - alpha)), log = TRUE)

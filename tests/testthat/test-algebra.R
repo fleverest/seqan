@@ -102,7 +102,7 @@ test_that("combine takes its processes in order, by name, or as a list", {
 
 test_that("combine starts from the starting values of its processes", {
   x <- observations()
-  ratio <- combine(\(sum, n) (5 + sum) / (10 + n), running_sum(x), counter(x))
+  ratio <- combine(\(sum, t) (5 + sum) / (10 + t), running_sum(x), counter(x))
   expect_equal(value(ratio), 0.5)
 
   # No starting value can be worked out from the data alone
@@ -345,7 +345,7 @@ test_that("min_process and mean_process take a list", {
 
 shrunk_mean <- function(x, eta0, d = 100) {
   combine(
-    \(sum, n) (d * eta0 + sum) / (d + n), running_sum(x), counter(x),
+    \(sum, t) (d * eta0 + sum) / (d + t), running_sum(x), counter(x),
     vectorised = TRUE
   )
 }
@@ -357,8 +357,8 @@ alpha_term <- function(x, m, eta, u = 1) {
   term
 }
 
-alpha_mart <- function(x, eta0, N, t = 1 / 2, u = 1, eps = 1e-6) {
-  m <- lag(remaining_mean(x, pop_size = N, pop_mean = t))
+alpha_mart <- function(x, eta0, N, mu = 1 / 2, u = 1, eps = 1e-6) {
+  m <- lag(remaining_mean(x, pop_size = N, pop_mean = mu))
   eta <- lag(shrunk_mean(x, eta0 = eta0))
   eta <- combine(
     \(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m,
@@ -368,12 +368,12 @@ alpha_mart <- function(x, eta0, N, t = 1 / 2, u = 1, eps = 1e-6) {
 }
 
 # ALPHA written out as a loop, for comparison
-alpha_by_hand <- function(x, eta0, N, t = 1 / 2, d = 100, eps = 1e-6) {
+alpha_by_hand <- function(x, eta0, N, mu = 1 / 2, d = 100, eps = 1e-6) {
   wealth <- 1
   path <- numeric(length(x))
   seen <- 0
   for (j in seq_along(x)) {
-    m <- (N * t - seen) / (N - j + 1)
+    m <- (N * mu - seen) / (N - j + 1)
     eta <- min(max((d * eta0 + seen) / (d + j - 1), m + eps), 1 - eps)
     wealth <- wealth * (x[j] / m * (eta - m) / (1 - m) + (1 - eta) / (1 - m))
     path[j] <- wealth
@@ -399,7 +399,7 @@ test_that("ALPHA built from processes matches ALPHA written as a loop", {
 
 test_that("ALPHA recognises a null that has become impossible", {
   # Three balls, null mean 1/3: a second 1 cannot happen under the null
-  mart <- alpha_mart(observations(), eta0 = 0.9, N = 3, t = 1 / 3)
+  mart <- alpha_mart(observations(), eta0 = 0.9, N = 3, mu = 1 / 3)
   update(mart, new_x = c(1, 1))
   expect_equal(value(mart), Inf)
 })
@@ -410,15 +410,15 @@ test_that("a plurality audit is the minimum of stopped pairwise martingales", {
   }
   N <- 2000
   reported <- c(0.5, 0.3, 0.2)
-  reached <- above(20)
+  tau <- above(20)
 
   ballots <- observations()
   pairwise <- lapply(2:3, function(loser) {
     scores <- combine(assorter(1, loser), ballots)
     eta0 <- (1 + reported[1] - reported[loser]) / 2
-    stopped(alpha_mart(scores, eta0 = eta0, N = N), stopping_time = reached)
+    stopped(alpha_mart(scores, eta0 = eta0, N = N), stopping_time = tau)
   })
-  audit <- sequential_test(min_process(pairwise), reject = reached)
+  audit <- sequential_test(min_process(pairwise), reject = tau)
 
   set.seed(3)
   drawn <- sample(rep(1:3, N * reported))[1:600]
@@ -553,21 +553,21 @@ test_that("the minimum of stopped e-processes gives an intersection-union test",
   ratios <- function(path) path / c(1, path[-length(path)])
   a <- product_process(function(x) x[, 1])
   b <- product_process(function(x) x[, 2])
-  reached <- above(3)
+  tau <- above(3)
 
   plain <- min_process(a, b)
   iut <- sequential_test(
     min_process(
-      stopped(a, stopping_time = reached),
-      stopped(b, stopping_time = reached)
+      stopped(a, stopping_time = tau),
+      stopped(b, stopping_time = tau)
     ),
-    reject = reached
+    reject = tau
   )
   update(iut, new_x = cbind(ratios(path_a), ratios(path_b)))
 
   expect_equal(value(a, Inf), path_a)
   expect_equal(value(b, Inf), path_b)
-  expect_identical(stopping_time(reached, plain), NA_integer_)
+  expect_identical(stopping_time(tau, plain), NA_integer_)
   expect_equal(decision(iut), "reject_H0")
   expect_identical(stopping_time(iut), 8L)
 })

@@ -24,8 +24,11 @@ NULL
 #' cannot check it. The standard cases are:
 #'
 #' - **An e-process, rejecting at `1 / alpha`.** If `process` is an e-process
-#'   under the null (see [product_process()]), `reject = above(1 / alpha)` has
-#'   Type I error at most `alpha`, by Ville's inequality.
+#'   \eqn{M} under the null (see [product_process()]), `reject = above(1 / alpha)`
+#'   rejects at
+#'   \deqn{\tau = \min\{t \ge 1 : M_t \ge 1/\alpha\}}{tau = the first t >= 1 with M_t >= 1/alpha}
+#'   and has Type I error at most `alpha`, by Ville's inequality:
+#'   \deqn{P_{H_0}(\tau < \infty) \le \alpha}{P_H0(tau < Inf) <= alpha}
 #' - **Wald's SPRT.** A likelihood-ratio process with both a `reject` and an
 #'   `accept` rule; see [sprt()].
 #'

@@ -89,19 +89,19 @@ test_that("after fires at the nth observation", {
 
 test_that("| takes the earlier stopping time and & the later", {
   p <- with_path(c(2, 5, 3, 0.5, 8))
-  early <- above(4)   # fires at 2
-  late <- below(1)    # fires at 4
-  never <- above(100)
+  tau_early <- above(4)   # fires at 2
+  tau_late <- below(1)    # fires at 4
+  tau_never <- above(100)
 
-  expect_identical(stopping_time(early | late, p), 2L)
-  expect_identical(stopping_time(late | early, p), 2L)
-  expect_identical(stopping_time(early & late, p), 4L)
-  expect_identical(stopping_time(early | never, p), 2L)
-  expect_identical(stopping_time(never | never, p), NA_integer_)
-  expect_identical(stopping_time(early & never, p), NA_integer_)
+  expect_identical(stopping_time(tau_early | tau_late, p), 2L)
+  expect_identical(stopping_time(tau_late | tau_early, p), 2L)
+  expect_identical(stopping_time(tau_early & tau_late, p), 4L)
+  expect_identical(stopping_time(tau_early | tau_never, p), 2L)
+  expect_identical(stopping_time(tau_never | tau_never, p), NA_integer_)
+  expect_identical(stopping_time(tau_early & tau_never, p), NA_integer_)
   # The rules need not be firing at the same time: at observation 4 the value
   # is no longer above 4
-  expect_identical(stopping_time((early & late) | after(3), p), 3L)
+  expect_identical(stopping_time((tau_early & tau_late) | after(3), p), 3L)
 })
 
 test_that("a custom rule sees only the path so far", {

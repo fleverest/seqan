@@ -25,7 +25,9 @@ A \link{process}.
 A process for sampling without replacement from a population of known size.
 Given the mean of the whole population, it tracks the mean of the part that
 has not been sampled yet: what is left of the population total, divided by
-how many members are left.
+how many members are left. \code{R <- remaining_mean(A, pop_size = N, pop_mean = mu)}
+is
+\deqn{R_t = \frac{N \mu - \sum_{i \le t} A_i}{N - t}}{R_t = (N * mu - (A_1 + ... + A_t)) / (N - t)}
 }
 \details{
 The usual use is with a \emph{hypothesised} population mean. If the null
@@ -33,8 +35,8 @@ hypothesis says the population of \code{pop_size} values has mean \code{pop_mean
 then after each draw this process gives the mean the null implies for the
 values still to be drawn, which is the null mean for the next observation.
 
-Before any data its value is \code{pop_mean}. Once the whole population has been
-sampled nothing is left, and the value is \code{NaN}. Feeding it more
+Before any data its value is \code{pop_mean}, \eqn{R_0 = \mu}. Once the whole
+population has been sampled nothing is left, and the value is \code{NaN}. Feeding it more
 observations than the population holds is an error.
 
 If the observations are not really draws from a population with that mean,

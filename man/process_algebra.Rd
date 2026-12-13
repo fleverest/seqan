@@ -50,17 +50,23 @@ the running summaries (\code{\link[=running_sum]{running_sum()}}, \code{\link[=r
 to write most sequential tests as a short formula.
 \itemize{
 \item \code{observations()}: the data themselves, as a process. Its value after
-each observation is that observation.
+each observation is that observation, \eqn{X_t}.
 \item \code{\link[=lag.process]{lag()}}: a process as it stood \emph{before} each observation.
 Its first value is the starting value of the process it is given, and
-from then on it is one observation behind.
+from then on it is one observation behind. \code{B <- lag(A)} is
+\deqn{B_t = A_{t-1}}{B_t = A_(t-1)}
 \item \code{combine()}: a function of the values of several processes at the same
-moment, observation by observation.
+moment, observation by observation. \code{C <- combine(f, A, B)} is
+\deqn{C_t = f(A_t, B_t)}
 \item \code{running()}: a running summary you define, by saying how the summary
-changes with each new value.
+changes with each new value. \code{S <- running(A, f, start = s)} is
+\deqn{S_0 = s, \quad S_t = f(S_{t-1}, A_t)}{S_0 = s, S_t = f(S_(t-1), A_t)}
 \item \code{min_process()} and \code{mean_process()}: the minimum, or a mean with fixed
 weights, of several processes after each observation. They are
 \code{combine()} for the two cases that matter most for tests.
+\code{C <- min_process(A, B)} and \code{C <- mean_process(A, B, weights = w)} are
+\deqn{C_t = \min\{A_t, B_t\}}{C_t = min(A_t, B_t)}
+\deqn{C_t = w_1 A_t + w_2 B_t}{C_t = w_1 * A_t + w_2 * B_t}
 }
 }
 \details{
@@ -108,10 +114,10 @@ e-process depends on whether the components are.
 For an intersection-union test, take the minimum of the \emph{stopped}
 e-processes, each frozen when it first reaches \code{1 / alpha}:
 
-\if{html}{\out{<div class="sourceCode">}}\preformatted{reached <- above(1 / alpha)
+\if{html}{\out{<div class="sourceCode">}}\preformatted{tau <- above(1 / alpha)
 min_process(
-  stopped(ep1, stopping_time = reached),
-  stopped(ep2, stopping_time = reached)
+  stopped(ep1, stopping_time = tau),
+  stopped(ep2, stopping_time = tau)
 )
 }\if{html}{\out{</div>}}
 
@@ -168,17 +174,17 @@ ep_a <- product_process(against(0.5))
 ep_b <- product_process(against(0.55))
 
 # Intersection-union test: reject "p is 0.5 or 0.55" at level 0.05
-reached <- above(1 / 0.05)
+tau <- above(1 / 0.05)
 both <- min_process(
-  stopped(ep_a, stopping_time = reached),
-  stopped(ep_b, stopping_time = reached)
+  stopped(ep_a, stopping_time = tau),
+  stopped(ep_b, stopping_time = tau)
 )
-iut <- sequential_test(both, reject = reached)
+iut <- sequential_test(both, reject = tau)
 
 set.seed(1)
 update(iut, new_x = rbinom(300, 1, 0.7))
-stopping_time(reached, ep_a)
-stopping_time(reached, ep_b)
+stopping_time(tau, ep_a)
+stopping_time(tau, ep_b)
 stopping_time(iut)  # once both have been reached
 
 # Averaging two bets against the single null p = 0.5

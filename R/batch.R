@@ -5,6 +5,8 @@
 #' at once: it takes a batch of `size` observations and returns a single value
 #' for all of them, such as an e-value.
 #' The process holds observations back until a batch is complete.
+#' For batch \eqn{k} of a product, `batch(e, size = s)` gives the factor
+#' \eqn{E_k} and the size \eqn{s_k}; see [product_process()].
 #'
 #' @param factor A function mapping a batch of `size` observations (a
 #'   vector, or a matrix or data frame with one observation per row) to one

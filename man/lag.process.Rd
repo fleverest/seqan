@@ -18,7 +18,10 @@ A \link{process}.
 \code{lag(x)} is the process \code{x} one observation behind: its value after each
 observation is the value \code{x} had before it. Its first value is the starting
 value of \code{x}. With \code{k}, it is \code{k} observations behind, as
-\code{lag(x, k = 2)}.
+\code{lag(x, k = 2)}. In the notation of \code{vignette("notation")}, \code{B <- lag(A, k)}
+is
+\deqn{B_t = A_{t-k}}{B_t = A_(t-k)}
+where \eqn{A_{t-k}} is the starting value \eqn{A_0} while \eqn{t \le k}.
 
 This is what makes a quantity usable in a test. A bet on the next
 observation may depend on anything seen before it, but not on the

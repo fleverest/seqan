@@ -17,7 +17,8 @@ A process.
 }
 \description{
 The process that follows \code{process} up to a stopping time and stays at the
-value it had there from then on.
+value it had there from then on. \code{B <- stopped(A, stopping_time = tau)} is
+\deqn{B_t = A_{t \wedge \tau}}{B_t = A_min(t, tau)}
 }
 \details{
 A stopped e-process is still an e-process, whatever the stopping time. This

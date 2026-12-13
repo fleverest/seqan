@@ -5,6 +5,8 @@ NULL
 #'
 #' @description
 #' The running product of one factor per record (or per batch of records).
+#' With a function `f` as the factor, `M <- product_process(f)` is
+#' \deqn{M_0 = 1, \quad M_t = \prod_{i \le t} f(X_i)}{M_0 = 1, M_t = f(X_1) * ... * f(X_t)}
 #'
 #' Its main use is as an e-process. When every factor is an e-variable given
 #' what came before it, the product is an e-process (a test supermartingale).
@@ -48,21 +50,31 @@ NULL
 #'
 #' @section Batches:
 #' A factor wrapped in [batch()] gives one value for several observations. The
-#' process then holds observations back until the batch is complete:
+#' process then holds observations back until the batch is complete. Batch
+#' \eqn{k} has size \eqn{s_k}, is completed by observation
+#' \deqn{n_k = s_1 + \dots + s_k, \quad n_0 = 0}{n_k = s_1 + ... + s_k, n_0 = 0}
+#' and has factor \eqn{E_k}, computed from
+#' \eqn{X_{n_{k-1}+1}, \dots, X_{n_k}}. The product moves only when a batch
+#' completes:
+#' \deqn{M_t = \prod_{k : n_k \le t} E_k}{M_t = product of E_k over the batches k with n_k <= t}
 #'
 #' - The history has one entry per observation received. It changes only at the
 #'   observation that completes a batch and repeats the previous value in
 #'   between, because an incomplete batch carries no evidence.
 #' - `n_obs()` counts observations, so a stopping rule fires at the
 #'   observation that completed the batch which triggered it.
-#' - [n_pending()] is the number of observations waiting for their batch, and
-#'   [batches()] lists the completed ones.
+#' - [n_pending()] is the number of observations waiting for their batch,
+#'   \eqn{t - n_K} once \eqn{K} batches are complete, and [batches()] lists
+#'   the completed ones: one row per \eqn{k}, giving \eqn{s_k}, \eqn{n_k},
+#'   \eqn{E_k} and \eqn{M_{n_k}}.
 #'
 #' @section A factor that is a process:
 #' The factor can itself be a process, built from other processes with
 #' [observations()], [`lag()`][lag.process], [combine()] and the running
 #' summaries. The product is then worked out from the values of that process,
-#' and takes its data through it: `update()` passes the data down to the
+#' so that `B <- product_process(A)` is
+#' \deqn{B_0 = 1, \quad B_t = \prod_{i \le t} A_i}{B_0 = 1, B_t = A_1 * ... * A_t}
+#' and it takes its data through `A`: `update()` passes the data down to the
 #' observations underneath. Use this when each factor depends on quantities
 #' that are cheap to keep up to date, such as a running mean of the earlier
 #' observations. `vignette("building-test-processes")` builds the ALPHA
@@ -77,7 +89,7 @@ NULL
 #' exactly as data would be, so batches, `conditional` and the functions for
 #' inspecting them all work, and [outcomes()] gives the values of `x` scored
 #' so far. `update()` passes the data down to the observations underneath
-#' `x`.
+#' `x`. With `x = A`, read \eqn{A_i} for \eqn{X_i} in every formula above.
 #'
 #' Use this to give a batched or adaptive product the same recoded
 #' observations as other processes: for instance, each of several products
@@ -89,19 +101,22 @@ NULL
 #' @section Writing a conditional function:
 #' `conditional` is called once for each batch (or each record, when it returns
 #' a plain factor), before any of that batch's observations are scored. It
-#' receives the process, from which it can read:
+#' receives the process, from which it can read, when choosing batch \eqn{k}:
 #'
-#' - [outcomes()]: the observations scored so far. Observations still waiting
-#'   for their batch are never shown.
-#' - `value(ep)` or `value(ep, log = TRUE)`: the product so far.
+#' - [outcomes()]: the observations scored so far,
+#'   \eqn{X_1, \dots, X_{n_{k-1}}}. Observations still waiting for their
+#'   batch are never shown.
+#' - `value(ep)` or `value(ep, log = TRUE)`: the product so far,
+#'   \eqn{M_{n_{k-1}}}.
 #' - [last_batch()] and [batches()]: the size, factor and stored `data` of the
-#'   completed batches.
+#'   completed batches, so `last_batch(ep)$size` is \eqn{s_{k-1}} and
+#'   `last_batch(ep)$factor` is \eqn{E_{k-1}}.
 #'
-#' It returns either a plain factor, for a single record, or a [batch()],
-#' which fixes how many observations the next factor will be based on and can
-#' carry `data` forward to later calls. [next_batch()] asks for this choice
-#' ahead of the data, for instance to find out how many observations to
-#' collect next.
+#' It returns either a plain factor, for a single record, or a [batch()]
+#' giving \eqn{E_k} and \eqn{s_k}, which fixes how many observations the
+#' next factor will be based on and can carry `data` forward to later calls.
+#' [next_batch()] asks for this choice ahead of the data, for instance to find
+#' out how many observations to collect next.
 #'
 #' The process does not know what it will be tested against. A conditional
 #' function that needs a threshold or an error rate, say to judge how much
@@ -199,7 +214,7 @@ NULL
 #' # the flips so far, and bet accordingly against a fair coin.
 #' flips <- observations()
 #' guess <- combine(
-#'   \(heads, n) (heads + 1) / (n + 2),
+#'   \(heads, t) (heads + 1) / (t + 2),
 #'   running_sum(flips), counter(flips)
 #' )
 #' bet <- combine(

@@ -35,26 +35,29 @@ A \code{stopping_rule} object.
 }
 \description{
 A stopping rule says when to stop watching a process: it turns the path of
-a process into a stopping time, the first observation at which the rule
-fires.
+a process into a stopping time \eqn{\tau}, the first observation at which
+the rule fires. Applied to a process \eqn{M}:
 \itemize{
 \item \code{above(threshold)} fires the first time the value is at or above
-\code{threshold}.
+\code{threshold}. \code{tau <- above(c)} is
+\deqn{\tau = \min\{t \ge 1 : M_t \ge c\}}{tau = the first t >= 1 with M_t >= c}
 \item \code{below(threshold)} fires the first time the value is at or below
-\code{threshold}.
+\code{threshold}. \code{tau <- below(c)} is
+\deqn{\tau = \min\{t \ge 1 : M_t \le c\}}{tau = the first t >= 1 with M_t <= c}
 \item With \code{log = TRUE}, \code{above()} and \code{below()} compare the log of the value
 with \code{threshold} instead.
-\item \code{after(n)} fires at the \code{n}th observation.
-\item \code{rule1 | rule2} fires as soon as either rule has fired (the earlier of the
-two stopping times).
-\item \code{rule1 & rule2} fires once both rules have fired (the later of the two
-stopping times). The rules need not be firing at the same moment.
+\item \code{after(n)} fires at the \code{n}th observation: \eqn{\tau = n}.
+\item \code{tau1 | tau2} fires as soon as either rule has fired (the earlier of the
+two stopping times, \eqn{\tau_1 \wedge \tau_2}{min(tau_1, tau_2)}).
+\item \code{tau1 & tau2} fires once both rules have fired (the later of the two
+stopping times, \eqn{\tau_1 \vee \tau_2}{max(tau_1, tau_2)}). The rules
+need not be firing at the same moment.
 \item \code{stopping_rule(fires)} makes a rule of your own.
 }
 
 Stopping rules are used in two places: \code{\link[=stopped]{stopped()}} freezes a process at a
 stopping time, and \code{\link[=sequential_test]{sequential_test()}} makes a decision at one.
-\code{stopping_time(rule, process)} gives the stopping time itself.
+\code{stopping_time(tau, process)} gives the stopping time itself.
 }
 \details{
 A stopping time must be decided by what has been seen so far: whether to
@@ -95,13 +98,13 @@ stopping_time(above(20), ep)
 stopping_time(above(20) | after(30), ep)
 
 # A rule of your own: two rises of at least 30\% in a row
-two_rises <- stopping_rule(
+tau <- stopping_rule(
   function(path) {
     n <- length(path)
     n >= 3 && all(path[(n - 1):n] >= 1.3 * path[(n - 2):(n - 1)])
   },
   label = "two rises in a row"
 )
-stopping_time(two_rises, ep)
+stopping_time(tau, ep)
 
 }
