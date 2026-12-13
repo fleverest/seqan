@@ -10,7 +10,9 @@ product_process(factor = NULL, conditional = NULL, stream = NULL)
 \arguments{
 \item{factor}{A function mapping a batch of records to their factors, one
 per record, or a \code{\link[=batch]{batch()}}. A batch of records is a vector, or a matrix or
-data frame with one record per row.}
+data frame with one record per row. Alternatively a \link{process} whose value
+after each observation is the factor for that observation; see the
+section below.}
 
 \item{conditional}{A function of the process returning the factor (or
 \code{\link[=batch]{batch()}}) to use next. See the sections below.}
@@ -75,6 +77,21 @@ observation that completed the batch which triggered it.
 \item \code{\link[=n_pending]{n_pending()}} is the number of observations waiting for their batch, and
 \code{\link[=batches]{batches()}} lists the completed ones.
 }
+}
+
+\section{A factor that is a process}{
+
+The factor can itself be a process, built from other processes with
+\code{\link[=observations]{observations()}}, \code{\link[=lag.process]{lag()}}, \code{\link[=combine]{combine()}} and the running
+summaries. The product is then worked out from the values of that process,
+and takes its data through it: \code{update()} passes the data down to the
+observations underneath. Use this when each factor depends on quantities
+that are cheap to keep up to date, such as a running mean of the earlier
+observations. \code{vignette("building-test-processes")} builds the ALPHA
+martingale this way.
+
+Batches, \code{conditional} and the functions for inspecting them do not apply
+to a product of a factor process.
 }
 
 \section{Writing a conditional function}{
@@ -173,5 +190,22 @@ set.seed(1)
 update(ep, new_x = rbinom(100, 1, 0.7))
 batches(ep)[c("size", "n", "factor", "value")]
 n_pending(ep)
+
+# A factor that is itself a process.
+# The plug-in bet again: before each flip, guess the chance of heads from
+# the flips so far, and bet accordingly against a fair coin.
+flips <- observations()
+guess <- combine(
+  \(heads, n) (heads + 1) / (n + 2),
+  running_sum(flips), counter(flips)
+)
+bet <- combine(
+  \(flip, p) ifelse(flip == 1, p, 1 - p) / 0.5,
+  flips, lag(guess)
+)
+ep <- product_process(bet)
+set.seed(1)
+update(ep, new_x = rbinom(200, 1, 0.7))
+stopping_time(above(1 / 0.05), ep)
 
 }

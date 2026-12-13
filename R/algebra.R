@@ -1,0 +1,690 @@
+#' @include base_classes.R records.R stopping_rule.R
+NULL
+
+#' Build processes from other processes
+#'
+#' @description
+#' Operations for making a process out of others. Together with
+#' the running summaries ([running_sum()], [running_mean()],
+#' [remaining_mean()], [counter()]) and [product_process()], they are enough
+#' to write most sequential tests as a short formula.
+#'
+#' - `observations()`: the data themselves, as a process. Its value after
+#'   each observation is that observation.
+#' - [`lag()`][lag.process]: a process as it stood *before* each observation.
+#'   Its first value is the starting value of the process it is given, and
+#'   from then on it is one observation behind.
+#' - `combine()`: a function of the values of several processes at the same
+#'   moment, observation by observation.
+#' - `running()`: a running summary you define, by saying how the summary
+#'   changes with each new value.
+#' - `min_process()` and `mean_process()`: the minimum, or a mean with fixed
+#'   weights, of several processes after each observation. They are
+#'   `combine()` for the two cases that matter most for tests.
+#'
+#' @details
+#' A process built this way keeps no data of its own. Its values are worked
+#' out, when asked for, from the processes it was built from, and so on down
+#' to the processes that receive data, normally a single `observations()`.
+#' `update()` on any process passes the new data to the processes underneath
+#' that receive data, each of which gets it once.
+#'
+#' `lag()` is what makes a quantity usable in a test. A bet on the next
+#' observation may depend on anything seen before it, but not on the
+#' observation itself: `lag(running_mean(x))` is the mean of the observations
+#' *before* the current one, and so is a fair thing to base that bet on.
+#'
+#' By default `combine()` calls `f` once per observation, with one value from
+#' each process, so any function of single values works: `combine(min, a, b)`
+#' is the smaller of `a` and `b` at each observation. With
+#' `vectorised = TRUE`, `f` is called once with the whole paths and must
+#' return one value per observation, which is much faster for long paths but
+#' needs a vectorised function (`pmin`, not `min`).
+#'
+#' The processes given to `combine()` are passed to `f` in order, or by name
+#' if they are named.
+#'
+#' @section Minimum and mean of e-processes:
+#' The main use of `min_process()` and `mean_process()` is combining e-processes for several null hypotheses:
+#'
+#' - **`min_process()`, for intersection-union tests.** If each component is
+#'   an e-process for its own null hypothesis, the minimum is an e-process for
+#'   the *union* of those nulls: whichever null is true, the minimum is no
+#'   larger than that null's e-process. Rejecting when the minimum reaches
+#'   `1 / alpha` is a level `alpha` test that rejects only when every
+#'   component null is rejected.
+#' - **`mean_process()`, for union-intersection tests.** If every component is
+#'   an e-process under the *intersection* of the nulls (all of them true at
+#'   once), so is their mean with fixed weights. Rejecting when it reaches
+#'   `1 / alpha` is a level `alpha` test of the intersection, which can reject
+#'   on the strength of a single component.
+#'
+#' As elsewhere, seqan only does the arithmetic: whether the result is an
+#' e-process depends on whether the components are.
+#'
+#' For an intersection-union test, take the minimum of the *stopped*
+#' e-processes, each frozen when it first reaches `1 / alpha`:
+#'
+#' ```
+#' reached <- above(1 / alpha)
+#' min_process(
+#'   stopped(ep1, stopping_time = reached),
+#'   stopped(ep2, stopping_time = reached)
+#' )
+#' ```
+#'
+#' The plain minimum reaches `1 / alpha` only if every component is above it
+#' at the same moment. The minimum of the stopped processes reaches it once
+#' every component has been above it at some point, which happens at least as
+#' often, and it is still an e-process because a stopped e-process is one.
+#'
+#' The weights of `mean_process()` must be fixed in advance. Choosing them
+#' from the data seen so far is not valid: weights that follow whichever
+#' component is currently largest would give the running maximum, which is not
+#' an e-process. Weights that adapt are a different construction, in which
+#' the wealth is rebalanced between the components before each observation.
+#' That is valid only when every component is a product of e-variables, not
+#' for e-processes in general, and seqan does not offer it yet.
+#'
+#' The components share one clock. `update()` on the combined process passes
+#' the same data to every process underneath, each of which receives it once,
+#' even if it appears in several components. Each component must have seen the
+#' same number of observations whenever a value is asked for, so do not update
+#' some components on their own.
+#'
+#' `value()` of either accepts `log = TRUE`.
+#'
+#' @param stream Optional [stream] to fetch data from; `NULL` to feed data
+#'   directly with `update(process, new_x = data)`
+#' @param f For `combine()`, a function of one value from each process (or of
+#'   their whole paths, with `vectorised = TRUE`). For `running()`, a function
+#'   of the summary so far and the new value, returning the new summary.
+#' @param ... The processes to combine, or a single list of them. At least
+#'   two for `min_process()` and `mean_process()`.
+#' @param weights For `mean_process()`, one non-negative weight per process,
+#'   summing to 1. Equal weights by default.
+#' @param vectorised Whether `f` takes whole paths and returns one value per
+#'   observation.
+#' @param x A [process].
+#' @param start The value of the summary before any data.
+#'
+#' @return A [process].
+#'
+#' @examples
+#' x <- observations()
+#' total <- running_sum(x)
+#' before <- lag(total)
+#' both <- combine(\(x, before) x + before, x, before)
+#'
+#' update(both, new_x = c(1, 0, 1, 1))
+#'
+#' value(x, Inf)       # the data
+#' value(total, Inf)   # the sum so far
+#' value(before, Inf)  # the sum before each observation
+#' value(both, Inf)    # the two added together: the sum again
+#'
+#' # A running summary of your own: an exponentially weighted mean
+#' recent <- running(x, \(mean, x) 0.9 * mean + 0.1 * x, start = 0.5)
+#' value(recent, Inf)
+#'
+#' # The value before any data comes from the starting values
+#' reset(both)
+#' value(before)
+#' value(recent)
+#'
+#' # Two e-processes for two nulls about the same coin flips.
+#' # H0a: p = 0.5 and H0b: p = 0.55, each against p = 0.7.
+#' against <- function(p0) {
+#'   function(x) ifelse(x == 1, 0.7 / p0, 0.3 / (1 - p0))
+#' }
+#' ep_a <- product_process(against(0.5))
+#' ep_b <- product_process(against(0.55))
+#'
+#' # Intersection-union test: reject "p is 0.5 or 0.55" at level 0.05
+#' reached <- above(1 / 0.05)
+#' both <- min_process(
+#'   stopped(ep_a, stopping_time = reached),
+#'   stopped(ep_b, stopping_time = reached)
+#' )
+#' iut <- sequential_test(both, reject = reached)
+#'
+#' set.seed(1)
+#' update(iut, new_x = rbinom(300, 1, 0.7))
+#' stopping_time(reached, ep_a)
+#' stopping_time(reached, ep_b)
+#' stopping_time(iut)  # once both have been reached
+#'
+#' # Averaging two bets against the single null p = 0.5
+#' bold <- product_process(function(x) ifelse(x == 1, 1.8, 0.2))
+#' timid <- product_process(function(x) ifelse(x == 1, 1.2, 0.8))
+#' hedged <- mean_process(bold, timid, weights = c(0.25, 0.75))
+#' update(hedged, new_x = rbinom(50, 1, 0.7))
+#' value(hedged)
+#'
+#' @name process_algebra
+NULL
+
+is_stream <- function(x) S7::S7_inherits(x, stream)
+
+is_process <- function(x) S7::S7_inherits(x, process)
+
+# `...` as a list of processes, allowing them to be given as one list.
+as_process_list <- function(...) {
+  processes <- list(...)
+  if (length(processes) == 1L && is.list(processes[[1L]]) &&
+        !S7::S7_inherits(processes[[1L]])) {
+    processes <- processes[[1L]]
+  }
+  for (component in processes) {
+    check_process(component, "...")
+  }
+  processes
+}
+
+# The data themselves ---------------------------------------------------------
+
+#' @rdname process_algebra
+#' @export
+observations <- S7::new_class("observations",
+  parent = process,
+  constructor = function(stream = NULL) {
+    state <- new.env(parent = emptyenv())
+    state$records <- NULL
+    S7::new_object(
+      S7::S7_object(),
+      stream = stream,
+      description = "Observations",
+      state = state
+    )
+  }
+)
+
+#' @rdname update.process
+#' @usage NULL
+S7::method(update, observations) <- function(object, new_x = NULL, ...) {
+  new_x <- new_data(object, new_x)
+  if (n_records(new_x) > 0L) {
+    object@state$records <- bind_records(object@state$records, new_x)
+  }
+  invisible(object)
+}
+
+S7::method(reset, observations) <- function(object, ...) {
+  object@state$records <- NULL
+  if (!is.null(object@stream)) {
+    reset(object@stream)
+  }
+  invisible(object)
+}
+
+S7::method(n_obs, observations) <- function(process, ...) {
+  n_records(process@state$records)
+}
+
+S7::method(path, observations) <- function(process, log = FALSE, ...) {
+  records <- process@state$records
+  if (is.null(records)) {
+    return(numeric(0))
+  }
+  if (log) log(records) else records
+}
+
+S7::method(initial, observations) <- function(process, log = FALSE, ...) NA
+
+S7::method(value, observations) <- function(process, n = 1L, ...) {
+  records <- process@state$records
+  total <- n_records(records)
+  if (total == 0L) {
+    return(if (n == 1L) NA else numeric(0))
+  }
+  take_records(records, seq.int(max(total - n + 1, 1), total))
+}
+
+S7::method(print, observations) <- function(x, ...) {
+  cat("Observations\n")
+  cat("Number of observations:", n_obs(x), "\n")
+  cat("Stream attached:", if (is.null(x@stream)) "No" else "Yes", "\n")
+  invisible(x)
+}
+
+# Processes worked out from other processes -----------------------------------
+
+# A process with no data of its own. `compute` turns the paths of its inputs
+# into its own path, and `start` turns their starting values into its own.
+derived_process <- S7::new_class("derived_process",
+  parent = process,
+  properties = list(
+    inputs = S7::class_list,
+    compute = S7::class_function,
+    start = S7::class_function
+  )
+)
+
+derive <- function(inputs, compute, start, description) {
+  derived_process(
+    inputs = inputs,
+    compute = compute,
+    start = start,
+    stream = NULL,
+    description = description,
+    state = no_state()
+  )
+}
+
+#' @rdname update.process
+#' @usage NULL
+S7::method(update, derived_process) <- function(object, new_x = NULL, ...) {
+  update_leaves(object, new_x)
+}
+
+S7::method(reset, derived_process) <- function(object, ...) {
+  reset_leaves(object)
+}
+
+S7::method(leaves, derived_process) <- function(process, ...) {
+  distinct_leaves(process@inputs)
+}
+
+S7::method(n_obs, derived_process) <- function(process, ...) {
+  # All the processes underneath share one clock, so any one of them will do
+  n_obs(process@inputs[[1L]])
+}
+
+S7::method(path, derived_process) <- function(process, log = FALSE, ...) {
+  # Worked out once for each state of the data, however many routes lead here
+  # and however often it is asked for
+  state <- process@state
+  if (!identical(state$version, data_version$count)) {
+    shared_clock(process@inputs)
+    state$values <- process@compute(lapply(process@inputs, path))
+    state$version <- data_version$count
+  }
+  if (log) log(state$values) else state$values
+}
+
+S7::method(initial, derived_process) <- function(process, log = FALSE, ...) {
+  value <- process@start(lapply(process@inputs, initial))
+  if (log) log(value) else value
+}
+
+S7::method(value, derived_process) <- function(process, n = 1L, log = FALSE,
+                                               ...) {
+  value_from_path(process, n = n, log = log)
+}
+
+S7::method(print, derived_process) <- function(x, ...) {
+  cat(x@description, "\n")
+  cat("Current value:", format(value(x), digits = 4), "\n")
+  cat("Number of observations:", n_obs(x), "\n")
+  invisible(x)
+}
+
+# A path that is a plain vector, as the arithmetic here needs.
+check_vector_path <- function(values, what) {
+  if (is_tabular(values)) {
+    stop(
+      sprintf("%s needs a process of single values, not rows of a table.", what),
+      "\nUse combine() to turn each row into a number first.",
+      call. = FALSE
+    )
+  }
+  invisible(values)
+}
+
+check_numeric_path <- function(values, what) {
+  check_vector_path(values, what)
+  if (!is.numeric(values) && !is.logical(values)) {
+    stop(sprintf("%s needs a process of numbers.", what), call. = FALSE)
+  }
+  if (anyNA(values)) {
+    stop(sprintf("%s cannot take missing values.", what), call. = FALSE)
+  }
+  invisible(values)
+}
+
+#' @rdname process_algebra
+#' @export
+combine <- function(f, ..., vectorised = FALSE) {
+  if (!is.function(f)) {
+    stop("`f` must be a function.", call. = FALSE)
+  }
+  processes <- as_process_list(...)
+  if (length(processes) == 0L) {
+    stop("Provide at least one process to combine.", call. = FALSE)
+  }
+
+  compute <- if (vectorised) {
+    function(paths) {
+      n <- n_records(paths[[1L]])
+      values <- do.call(f, paths)
+      if (length(values) != n) {
+        stop(
+          sprintf(
+            "`f` returned %d values for %d observations.",
+            length(values), n
+          ),
+          "\nWith `vectorised = TRUE` it must return one value per ",
+          "observation.",
+          call. = FALSE
+        )
+      }
+      values
+    }
+  } else {
+    function(paths) {
+      n <- n_records(paths[[1L]])
+      values <- if (any(vapply(paths, is_tabular, logical(1)))) {
+        lapply(seq_len(n), function(i) {
+          do.call(f, lapply(paths, take_records, i))
+        })
+      } else {
+        .mapply(f, paths, NULL)
+      }
+      if (any(lengths(values) != 1L)) {
+        stop("`f` must return a single value at each observation.",
+             call. = FALSE)
+      }
+      if (n == 0L) numeric(0) else unlist(values)
+    }
+  }
+
+  start <- function(initials) {
+    value <- tryCatch(do.call(f, initials), error = function(e) NA)
+    if (length(value) == 1L) value else NA
+  }
+
+  derive(
+    processes, compute, start,
+    description = sprintf("Combination of %d processes", length(processes))
+  )
+}
+
+#' A process as it stood before each observation
+#'
+#' @description
+#' `lag(x)` is the process `x` one observation behind: its value after each
+#' observation is the value `x` had before it. Its first value is the starting
+#' value of `x`. With `k`, it is `k` observations behind, as
+#' `lag(x, k = 2)`.
+#'
+#' This is what makes a quantity usable in a test. A bet on the next
+#' observation may depend on anything seen before it, but not on the
+#' observation itself: `lag(running_mean(x))` is the mean of the observations
+#' *before* the current one, and so is a fair thing to base that bet on.
+#'
+#' @details
+#' This is a method for the [stats::lag()] generic, so that seqan does not
+#' mask it. If dplyr is attached, its own `lag()` takes precedence: call
+#' `stats::lag()` explicitly there.
+#'
+#' @param x A [process].
+#' @param k How many observations to lag by.
+#' @param ... Unused.
+#' @return A [process].
+#'
+#' @examples
+#' x <- observations()
+#' total <- running_sum(x)
+#' update(x, new_x = c(1, 0, 1, 1))
+#'
+#' value(total, Inf)
+#' value(lag(total), Inf)
+#' value(lag(total, k = 2), Inf)
+#'
+#' @seealso [observations()], [combine()] and [running()], the other
+#'   operations for building processes.
+#' @name lag.process
+#' @aliases lag
+#' @importFrom stats lag
+#' @usage NULL
+S7::method(lag, process) <- function(x, k = 1L, ...) {
+  if (!is.numeric(k) || length(k) != 1L || is.na(k) || k < 1 ||
+        k != trunc(k)) {
+    stop("`k` must be a positive whole number.", call. = FALSE)
+  }
+  compute <- function(paths) {
+    values <- paths[[1L]]
+    check_vector_path(values, "lag()")
+    n <- length(values)
+    if (n == 0L) {
+      return(values)
+    }
+    c(rep(initial(x), min(k, n)), values[seq_len(max(n - k, 0L))])
+  }
+  derive(
+    list(x), compute,
+    start = function(initials) initials[[1L]],
+    description = paste0(x@description, ", lagged")
+  )
+}
+
+#' @rdname process_algebra
+#' @export
+running <- function(x, f, start) {
+  check_process(x, "x")
+  if (!is.function(f)) {
+    stop("`f` must be a function.", call. = FALSE)
+  }
+  force(start)
+  compute <- function(paths) {
+    values <- paths[[1L]]
+    check_vector_path(values, "running()")
+    steps <- Reduce(f, as.list(values), accumulate = TRUE, start)[-1L]
+    if (any(lengths(steps) != 1L)) {
+      stop("`f` must return a single value at each observation.",
+           call. = FALSE)
+    }
+    if (length(steps) == 0L) numeric(0) else unlist(steps)
+  }
+  derive(
+    list(x), compute,
+    start = function(initials) start,
+    description = "Running summary"
+  )
+}
+
+# Minimum and weighted mean of several processes ------------------------------
+
+# The components given as `...`, or as a single list.
+component_list <- function(...) {
+  processes <- list(...)
+  if (length(processes) == 1L && is.list(processes[[1L]]) &&
+        !S7::S7_inherits(processes[[1L]])) {
+    processes <- processes[[1L]]
+  }
+  processes
+}
+
+check_components <- function(processes) {
+  if (length(processes) < 2L) {
+    stop("Provide at least two processes.", call. = FALSE)
+  }
+  for (component in processes) {
+    check_process(component, "...")
+  }
+  invisible(processes)
+}
+
+# The number of observations the components have seen, which must be the same
+# for all of them.
+shared_clock <- function(processes) {
+  lengths <- vapply(processes, n_obs, numeric(1))
+  if (length(unique(lengths)) > 1L) {
+    stop(
+      "The combined processes have seen different numbers of observations (",
+      paste(lengths, collapse = ", "), ").\n",
+      "Update them together, through the combined process.",
+      call. = FALSE
+    )
+  }
+  lengths[[1L]]
+}
+
+# Paths of the components as columns of a matrix, one row per observation.
+# `keep` leaves out components whose paths are not needed.
+component_paths <- function(processes, log = FALSE,
+                            keep = rep(TRUE, length(processes))) {
+  shared_clock(processes)
+  paths <- lapply(processes[keep], path, log = log)
+  matrix(
+    unlist(paths, use.names = FALSE),
+    ncol = sum(keep)
+  )
+}
+
+component_initials <- function(processes, log = FALSE) {
+  vapply(processes, function(p) as.numeric(initial(p, log = log)), numeric(1))
+}
+
+describe_components <- function(what, processes) {
+  sprintf("%s of %d processes", what, length(processes))
+}
+
+#' @rdname process_algebra
+#' @export
+min_process <- S7::new_class("min_process",
+  parent = process,
+  properties = list(processes = S7::class_list),
+  constructor = function(...) {
+    processes <- component_list(...)
+    check_components(processes)
+    S7::new_object(
+      S7::S7_object(),
+      processes = processes,
+      stream = NULL,
+      description = describe_components("Minimum", processes),
+      state = no_state()
+    )
+  }
+)
+
+#' @rdname process_algebra
+#' @export
+mean_process <- S7::new_class("mean_process",
+  parent = process,
+  properties = list(
+    processes = S7::class_list,
+    weights = S7::class_numeric
+  ),
+  constructor = function(..., weights = NULL) {
+    processes <- component_list(...)
+    check_components(processes)
+    weights <- check_weights(weights, length(processes))
+    S7::new_object(
+      S7::S7_object(),
+      processes = processes,
+      weights = weights,
+      stream = NULL,
+      description = describe_components("Weighted mean", processes),
+      state = no_state()
+    )
+  }
+)
+
+# Weights for `n` components: non-negative, summing to one. Equal if NULL.
+check_weights <- function(weights, n) {
+  if (is.null(weights)) {
+    return(rep(1 / n, n))
+  }
+  if (!is.numeric(weights) || length(weights) != n || anyNA(weights)) {
+    stop(sprintf("`weights` must be %d numbers, one per component.", n),
+         call. = FALSE)
+  }
+  if (any(weights < 0) || abs(sum(weights) - 1) > 1e-8) {
+    stop("`weights` must be non-negative and sum to 1.", call. = FALSE)
+  }
+  as.numeric(weights)
+}
+
+# The smallest (pmin) or largest (pmax) entry of each row
+row_extreme <- function(values, extreme) {
+  do.call(extreme, lapply(seq_len(ncol(values)), function(j) values[, j]))
+}
+
+# log(sum(weights * exp(log_values))) for each row, without overflow
+log_weighted_sum <- function(log_values, weights) {
+  shifted <- sweep(log_values, 2, log(weights), `+`)
+  peak <- row_extreme(shifted, pmax)
+  out <- peak + log(rowSums(exp(shifted - peak)))
+  # Rows that are infinite throughout: exp(Inf - Inf) is undefined
+  out[is.infinite(peak)] <- peak[is.infinite(peak)]
+  out
+}
+
+weighted_sum <- function(values, weights) {
+  as.numeric(values %*% weights)
+}
+
+# Methods shared by both kinds of combined process. They are registered for
+# each class in turn, not for a union of the two, which older versions of S7
+# do not accept for S3 generics such as update().
+for (combined in list(min_process, mean_process)) {
+  S7::method(update, combined) <- function(object, new_x = NULL, ...) {
+    update_leaves(object, new_x)
+  }
+
+  S7::method(reset, combined) <- function(object, ...) reset_leaves(object)
+
+  S7::method(leaves, combined) <- function(process, ...) {
+    distinct_leaves(process@processes)
+  }
+
+  S7::method(n_obs, combined) <- function(process, ...) {
+    shared_clock(process@processes)
+  }
+
+  S7::method(value, combined) <- function(process, n = 1L, log = FALSE, ...) {
+    value_from_path(process, n = n, log = log)
+  }
+
+  S7::method(print, combined) <- function(x, ...) print_combined(x)
+}
+rm(combined)
+
+S7::method(path, min_process) <- function(process, log = FALSE, ...) {
+  paths <- component_paths(process@processes, log = log)
+  if (nrow(paths) == 0L) numeric(0) else row_extreme(paths, pmin)
+}
+
+S7::method(initial, min_process) <- function(process, log = FALSE, ...) {
+  min(component_initials(process@processes, log = log))
+}
+
+S7::method(path, mean_process) <- function(process, log = FALSE, ...) {
+  processes <- process@processes
+  # Components with no weight are fed, but their values are never needed
+  keep <- process@weights > 0
+  if (log) {
+    # From the components' logs, so that large values do not overflow
+    paths <- component_paths(processes, log = TRUE, keep = keep)
+    if (nrow(paths) == 0L) {
+      return(numeric(0))
+    }
+    return(log_weighted_sum(paths, process@weights[keep]))
+  }
+  weighted_sum(component_paths(processes, keep = keep), process@weights[keep])
+}
+
+S7::method(initial, mean_process) <- function(process, log = FALSE, ...) {
+  start <- sum(
+    (component_initials(process@processes) * process@weights)[
+      process@weights > 0
+    ]
+  )
+  if (log) log(start) else start
+}
+
+print_combined <- function(x) {
+  cat(x@description, "\n")
+  for (i in seq_along(x@processes)) {
+    weight <- if (S7::S7_inherits(x, mean_process)) {
+      sprintf(" (weight %s)", format(x@weights[i], digits = 3))
+    } else {
+      ""
+    }
+    cat(sprintf("  %d. %s%s\n", i, x@processes[[i]]@description, weight))
+  }
+  cat("Current value:", format(value(x), digits = 4), "\n")
+  cat("Number of observations:", n_obs(x), "\n")
+  invisible(x)
+}

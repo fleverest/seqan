@@ -1,0 +1,476 @@
+---
+title: "Building test processes from other processes"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Building test processes from other processes}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4)
+library(seqan)
+```
+
+Most sequential tests are assembled from the same few parts. Some summaries of
+the data are kept up to date. A bet on the next observation is made from where
+those summaries stood *before* it. The bets are multiplied together, and the
+test rejects when the product gets large.
+
+seqan lets you write a test that way: as a handful of processes, each built
+from the ones before it. This vignette introduces the building blocks, then
+uses them twice:
+
+1. to build the ALPHA martingale, a test for the mean of a finite population
+   sampled without replacement, and
+2. to build a risk-limiting audit of a three-candidate plurality election out
+   of two ALPHA martingales.
+
+In both cases a diagram of the processes is shown next to the code, and the
+two have the same shape.
+
+## The building blocks
+
+A *process* has a value after each observation. The simplest one is the data
+themselves:
+
+```{r}
+x <- observations()
+```
+
+Everything else is made from other processes. There are four ways to do it.
+
+**Running summaries** accumulate a process over time. `running_sum()`,
+`running_mean()`, `running_variance()`, `counter()` and `remaining_mean()` are
+provided, and `running()` makes one from a function of your own.
+
+```{r}
+total <- running_sum(x)
+```
+
+**`lag()`** is a process as it stood before each observation. Its first value
+is the other process's starting value, and from then on it is one observation
+behind.
+
+```{r}
+before <- lag(total)
+```
+
+**`combine()`** applies a function to the values of several processes at the
+same moment.
+
+```{r}
+both <- combine(\(x, before) x + before, x, before)
+```
+
+**`product_process()`** multiplies the values of a process together as it
+goes. It is used below.
+
+None of these has done anything yet: they describe how values will be worked
+out once there are data. `update()` supplies the data. It can be called on any
+of them, and passes the data down to the `observations()` they were built
+from.
+
+```{r}
+update(both, new_x = c(1, 0, 1, 1))
+
+value(x, Inf)       # the data
+value(total, Inf)   # the sum so far
+value(before, Inf)  # the sum before each observation
+value(both, Inf)    # the observation plus the earlier sum: the sum again
+```
+
+`value(p)` is the current value and `value(p, Inf)` is the whole path.
+
+### Why `lag()` matters
+
+A bet on the next observation may use anything seen before it, but not the
+observation itself. A bet that peeks is not a fair bet, and a test built on it
+has no guarantee.
+
+`lag()` is how that rule is written down. `running_mean(x)` includes the
+current observation; `lag(running_mean(x))` does not. When a quantity is used
+to decide a bet, it should appear lagged.
+
+## One ALPHA martingale
+
+ALPHA tests whether the mean of a finite population is at most some value
+`t`, by sampling from it without replacement.[^alpha] Here the population has
+`N` values between 0 and `u`.
+
+[^alpha]: P. B. Stark (2023), "ALPHA: Audit that learns from previously
+    hand-audited ballots", *Annals of Applied Statistics* 17(1),
+    [doi:10.1214/22-AOAS1646](https://doi.org/10.1214/22-AOAS1646).
+
+Before each draw, three numbers are known:
+
+- `x`, about to be drawn;
+- `m`, the mean of the values *not yet drawn*, if the null were exactly true.
+  It moves with every draw: a large value drawn leaves less for the rest.
+- `eta`, a guess at the true mean of the values not yet drawn.
+
+The bet pays
+
+$$
+\frac{x}{m} \cdot \frac{\eta - m}{u - m} + \frac{u - \eta}{u - m}
+$$
+
+which is expected to pay 1 or less if the null is true, whatever `eta` is, and
+more than 1 if the truth is nearer `eta` than `m`. The martingale is the
+running product of these payoffs.
+
+As processes, that looks like this:
+
+```{r, echo = FALSE, out.width = "100%", fig.alt = "How one ALPHA martingale is built from processes"}
+knitr::include_graphics("figures/alpha-martingale.svg")
+```
+
+### The code
+
+First the guess `eta`. This one is the running mean of the scores, pulled
+towards a starting guess `eta0` as though `d` earlier draws had come out at
+`eta0`. Before any data it is exactly `eta0`.
+
+```{r}
+shrunk_mean <- function(x, eta0, d = 100) {
+  combine(
+    \(sum, n) (d * eta0 + sum) / (d + n), running_sum(x), counter(x),
+    vectorised = TRUE
+  )
+}
+```
+
+`vectorised = TRUE` says the function works on whole vectors at once, which
+arithmetic like this does. It is there for speed and changes nothing else;
+there is more on it at the end.
+
+Then the payoff of one draw, as an ordinary function of three numbers:
+
+```{r}
+alpha_term <- function(x, m, eta, u = 1) {
+  term <- ifelse(x == 0, 0, x / m) * (eta - m) / (u - m) + (u - eta) / (u - m)
+  term[m > u] <- 1     # the null is now certain: nothing to gain
+  term[m < 0] <- Inf   # the null is now impossible
+  term
+}
+```
+
+And the martingale itself:
+
+```{r}
+# H0: a population of N values in [0, u] has mean at most t
+alpha_mart <- function(x, eta0, N, t = 1 / 2, u = 1, eps = 1e-6) {
+  m   <- lag(remaining_mean(x, pop_size = N, pop_mean = t))
+  eta <- lag(shrunk_mean(x, eta0 = eta0))
+  eta <- combine(
+    \(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m,
+    vectorised = TRUE
+  )
+
+  product_process(combine(alpha_term, x, m, eta, vectorised = TRUE))
+}
+```
+
+### Reading the code against the diagram
+
+Each line of `alpha_mart()` is one or two boxes.
+
+| Code | Box | What it does |
+|---|---|---|
+| `x` | `x` | The scores, one per draw. `alpha_mart()` is given this process; it does not care where the scores come from. |
+| `remaining_mean(x, pop_size = N, pop_mean = t)` | `remaining_mean(x)` | If the whole population had mean `t`, the mean of the part not yet drawn: `(N * t - sum so far) / (N - n)`. |
+| `m <- lag(...)` | `m <- lag(...)` | That mean as it stood before each draw. This is the null's claim about the next draw. |
+| `running_sum(x)`, `counter(x)` | `running_sum(x)`, `counter(x)` | The sum and the number of scores so far. They start at 0. |
+| `shrunk_mean(x, eta0)` | `shrunk_mean(x)` | Combines the two into a guess at the mean. |
+| `eta <- lag(...)` | `eta <- lag(...)` | The guess as it stood before each draw. |
+| `eta <- combine(...)` | `eta <- combine(...)` | Keeps the guess strictly between `m` and `u`, where the bet makes sense. This needs both `eta` and `m`, which is why an arrow crosses from the left. |
+| `combine(alpha_term, x, m, eta, ...)` | `combine(alpha_term, ...)` | The payoff of each draw. |
+| `product_process(...)` | `product_process(...)` | The running product of the payoffs. |
+
+The two `lag()` calls are the two grey boxes in the middle. Everything above
+them looks at the data up to and including the current draw; everything below
+them, except `x` itself, sees only the past.
+
+### Trying it
+
+A population of 1,000 scores with mean 0.56, tested against the null that the
+mean is at most a half:
+
+```{r}
+set.seed(11)
+population <- sample(rep(c(1, 0), c(560, 440)))
+
+mart <- alpha_mart(observations(), eta0 = 0.56, N = 1000)
+test <- sequential_test(mart, reject = above(1 / 0.05))
+
+update(test, new_x = population[1:500])
+decision(test)
+stopping_time(test)
+```
+
+```{r, echo = FALSE, fig.alt = "The ALPHA martingale over 500 draws, on a log scale, crossing the rejection threshold of 20."}
+op <- par(mar = c(4, 4, 0.5, 0.5))
+plot(
+  value(mart, Inf), type = "l", log = "y", col = "#0F6E56", lwd = 1.5,
+  xlab = "Draws", ylab = "Martingale", las = 1
+)
+abline(h = 20, lty = 2, col = "grey40")
+par(op)
+```
+
+### Swapping the guess
+
+The guess is just a process, so any process will do in its place. Two more,
+to show the range:
+
+```{r}
+# For a population of 0s and 1s: the posterior mean under a Beta(a, b) prior
+posterior_mean <- function(x, a, b) {
+  combine(
+    \(sum, n) (a + sum) / (a + b + n), running_sum(x), counter(x),
+    vectorised = TRUE
+  )
+}
+
+# A mean that forgets: each new score gets weight w, the past gets the rest
+weighted_recent <- function(x, eta0, w = 0.05) {
+  running(x, \(mean, x) (1 - w) * mean + w * x, start = eta0)
+}
+```
+
+`posterior_mean()` is another `combine()` of the sum and the count.
+`weighted_recent()` is not a function of those two, so it uses `running()`,
+which takes the summary so far and the new value and returns the new summary.
+
+To use one, change the line in `alpha_mart()` that builds `eta`, or make the
+guess an argument. Nothing else needs to know.
+
+## A plurality audit
+
+An election has three candidates and candidate 1 is reported to have won.
+An audit draws ballots at random and looks at them, and should end with either
+strong evidence that candidate 1 really won, or a full hand count.
+
+Candidate 1 won if they beat candidate 2 *and* beat candidate 3. Each of
+those can be turned into a statement about a mean, using an *assorter*: score
+a ballot 1 if it is for the winner, 0 if it is for the loser, and ½ otherwise.
+The winner got more votes than the loser exactly when the mean score over all
+ballots is above ½.[^shangrla]
+
+[^shangrla]: P. B. Stark (2020), "Sets of half-average nulls generate
+    risk-limiting audits: SHANGRLA", in *Financial Cryptography and Data
+    Security: FC 2020 International Workshops*, Springer,
+    [doi:10.1007/978-3-030-54455-3_23](https://doi.org/10.1007/978-3-030-54455-3_23).
+
+So there are two nulls, "candidate 2 actually tied or beat candidate 1" and
+the same for candidate 3, each of the form "this mean is at most ½", and each
+testable with ALPHA. The audit can stop once *both* have been rejected.
+
+```{r, echo = FALSE, out.width = "100%", fig.alt = "How a plurality audit is built from two ALPHA martingales"}
+knitr::include_graphics("figures/plurality-audit.svg")
+```
+
+### The code
+
+Built in the open first, so that each piece can be looked at.
+
+```{r}
+N <- 10000
+alpha <- 0.05
+reported <- c(0.45, 0.35, 0.20)   # reported vote shares
+
+# An assorter scores a ballot 1 for the winner, 0 for the loser, 1/2 otherwise
+assorter <- function(winner, loser) {
+  \(ballot) (1 + (ballot == winner) - (ballot == loser)) / 2
+}
+
+# One entry point for the data: the ballots as they are drawn
+ballots <- observations()
+
+# One martingale for each losing candidate, stopped when it rejects
+reached <- above(1 / alpha)
+pairwise <- lapply(c(2, 3), function(loser) {
+  scores <- combine(assorter(winner = 1, loser = loser), ballots)
+  eta0 <- (1 + reported[1] - reported[loser]) / 2   # the reported mean score
+  mart <- alpha_mart(scores, eta0 = eta0, N = N)
+  stopped(mart, stopping_time = reached)
+})
+
+# The audit: reject once both have rejected
+audit <- sequential_test(min_process(pairwise), reject = reached)
+```
+
+### Reading the code against the diagram
+
+| Code | Box | What it does |
+|---|---|---|
+| `ballots <- observations()` | `ballots <- observations()` | The ballots as drawn, by candidate number. This is the only process that holds data. |
+| `combine(assorter(1, loser), ballots)` | The two `combine(assorter(...))` boxes | Turns each ballot into a score of 0, ½ or 1. Both read the same `ballots`, so each ballot is stored once and scored twice. |
+| `alpha_mart(scores, ...)` | `alpha_mart(scores, ...)` | The whole of the first diagram, with these scores as its `x`. |
+| `stopped(mart, stopping_time = reached)` | `stopped(...)` | The martingale, frozen at the value it had when it first reached 20. |
+| `min_process(pairwise)` | `min_process(pairwise)` | The smaller of the two stopped martingales. |
+| `sequential_test(..., reject = reached)` | `sequential_test(...)` | Rejects when that minimum reaches 20. |
+
+The `lapply()` over the losing candidates is the fork in the diagram: one pass
+through its body draws one column.
+
+Two things in this construction are worth a second look.
+
+**Why the minimum.** The audit's null is "at least one losing candidate was
+not really beaten". Whichever of the two nulls is true, the minimum is no
+larger than that null's own martingale, so the minimum is a valid test of
+"either one". It rejects only when both have.
+
+**Why stopped.** Without `stopped()`, the minimum would reach 20 only if both
+martingales were above 20 *at the same moment*. A martingale that rejected
+early and then drifted back down would hold the audit up. Freezing each one
+at its rejection means the minimum reaches 20 as soon as each has been there
+at some point.
+
+### Running the audit
+
+One call feeds everything. The first dozen ballots:
+
+```{r}
+update(audit, new_x = c(1, 2, 3, 1, 1, 2, 1, 3, 3, 2, 3, 1))
+
+value(ballots, Inf)
+```
+
+Each piece can be inspected. The two sets of scores made from those ballots:
+
+```{r}
+value(combine(assorter(1, 2), ballots), Inf)
+value(combine(assorter(1, 3), ballots), Inf)
+```
+
+and where the audit stands:
+
+```{r}
+audit
+```
+
+Twelve ballots are not enough. Now a real sample, from an election that went
+as reported:
+
+```{r}
+set.seed(7)
+election <- sample(rep(1:3, N * reported))
+
+update(audit, new_x = election[1:1000])
+
+decision(audit)
+stopping_time(audit)
+
+# When each pairwise test rejected
+vapply(pairwise, \(p) stopping_time(reached, p@process), integer(1))
+```
+
+Candidate 3 is far behind and is ruled out quickly. Candidate 2 is closer and
+takes longer, and the audit as a whole stops when that second test does.
+
+```{r, echo = FALSE, fig.alt = "The two stopped pairwise martingales and their minimum over the first 500 ballots, on a log scale."}
+shown <- seq_len(500)
+paths <- cbind(
+  value(pairwise[[1]], Inf), value(pairwise[[2]], Inf), value(audit, Inf)
+)[shown, ]
+op <- par(mar = c(4, 4, 0.5, 0.5))
+matplot(
+  paths, type = "l", log = "y", lty = c(1, 1, 3), lwd = c(1.5, 1.5, 3),
+  col = c("#534AB7", "#0F6E56", "#2C2C2C"),
+  xlab = "Ballots", ylab = "Value", las = 1
+)
+abline(h = 1 / alpha, lty = 2, col = "grey40")
+legend(
+  "bottomright",
+  c("1 against 2, stopped", "1 against 3, stopped", "Minimum: the audit"),
+  lty = c(1, 1, 3), lwd = c(1.5, 1.5, 3),
+  col = c("#534AB7", "#0F6E56", "#2C2C2C"), bty = "n"
+)
+par(op)
+```
+
+### As one function
+
+Once it works, the construction can be wrapped up. The `observations()` moves
+inside, and takes a stream if the ballots are to be fetched from somewhere.
+
+```{r}
+plurality_audit <- function(winner, losers, reported, N, alpha = 0.05,
+                            stream = NULL) {
+  ballots <- observations(stream)
+  reached <- above(1 / alpha)
+
+  pairwise <- lapply(losers, function(loser) {
+    scores <- combine(assorter(winner, loser), ballots)
+    eta0 <- (1 + reported[winner] - reported[loser]) / 2
+    stopped(alpha_mart(scores, eta0 = eta0, N = N), stopping_time = reached)
+  })
+
+  sequential_test(min_process(pairwise), reject = reached)
+}
+
+# Ballots arriving in a vector that grows as they are entered
+entered <- election[1:200]
+audit <- plurality_audit(
+  winner = 1, losers = c(2, 3), reported = reported, N = N,
+  stream = stream(vector_source(entered))
+)
+
+update(audit)       # fetches the 200 ballots entered so far
+decision(audit)
+
+entered <- election[1:400]
+update(audit)       # fetches the 200 new ones
+decision(audit)
+```
+
+## Things to know
+
+**Update any part; every part stays in step.** A process built from others
+keeps no data of its own. Its values are worked out, when asked for, from the
+`observations()` underneath, so it does not matter which process `update()` is
+called on. The exception is two processes that each receive data themselves,
+such as two separate `observations()`: those must be updated together, and
+`combine()` stops with an error if they have seen different numbers of
+observations.
+
+**`combine()` calls your function once per observation.** That is why
+`combine(min, a, b)` means what it says. For long paths it is quicker to have
+the function called once with whole vectors, which needs a vectorised function
+and `vectorised = TRUE`:
+
+```{r}
+x <- observations()
+a <- running_sum(x)
+b <- combine(\(x) 3 * x, x, vectorised = TRUE)
+
+update(x, new_x = c(1, 0, 2))
+value(combine(min, a, b), Inf)
+value(combine(pmin, a, b, vectorised = TRUE), Inf)
+```
+
+The functions in `alpha_mart()` are all written for whole vectors
+(`ifelse()`, `pmin()`, plain arithmetic), which is why they could be given
+with `vectorised = TRUE`. The assorters are left to be called once per ballot,
+which is simpler to write and fast enough. If a vectorised function is given
+without `vectorised = TRUE` it still works, only more slowly; if a function
+that is not vectorised is given with it, `combine()` stops with an error when
+the result has the wrong length.
+
+**Values are kept until the data change.** Asking for a value works out the
+whole path from the observations, and keeps it until `update()` or `reset()`
+is next called. So printing a test, reading its decision and plotting its path
+cost one calculation between them. Feeding one observation at a time and
+asking for a value after each is the slow way to use these processes, because
+every value is then worked out afresh from all the data so far.
+
+**`lag()` and dplyr.** `lag()` here is a method for `stats::lag()`. dplyr has
+a `lag()` of its own that takes precedence when dplyr is attached; write
+`stats::lag()` in that case.
+
+**When to use `conditional` and `batch()` instead.** A factor built from
+processes suits quantities that are cheap to keep up to date. When each factor
+needs something expensive, such as a model refitted to everything seen so far,
+or when observations are scored several at a time, give
+`product_process()` a `conditional` function instead. See `?product_process`.

@@ -58,6 +58,19 @@ NULL
 #' - [n_pending()] is the number of observations waiting for their batch, and
 #'   [batches()] lists the completed ones.
 #'
+#' @section A factor that is a process:
+#' The factor can itself be a process, built from other processes with
+#' [observations()], [`lag()`][lag.process], [combine()] and the running
+#' summaries. The product is then worked out from the values of that process,
+#' and takes its data through it: `update()` passes the data down to the
+#' observations underneath. Use this when each factor depends on quantities
+#' that are cheap to keep up to date, such as a running mean of the earlier
+#' observations. `vignette("building-test-processes")` builds the ALPHA
+#' martingale this way.
+#'
+#' Batches, `conditional` and the functions for inspecting them do not apply
+#' to a product of a factor process.
+#'
 #' @section Writing a conditional function:
 #' `conditional` is called once for each batch (or each record, when it returns
 #' a plain factor), before any of that batch's observations are scored. It
@@ -81,7 +94,9 @@ NULL
 #'
 #' @param factor A function mapping a batch of records to their factors, one
 #'   per record, or a [batch()]. A batch of records is a vector, or a matrix or
-#'   data frame with one record per row.
+#'   data frame with one record per row. Alternatively a [process] whose value
+#'   after each observation is the factor for that observation; see the
+#'   section below.
 #' @param conditional A function of the process returning the factor (or
 #'   [batch()]) to use next. See the sections below.
 #' @param stream Optional [stream] to fetch data from; `NULL` to feed data
@@ -162,11 +177,28 @@ NULL
 #' batches(ep)[c("size", "n", "factor", "value")]
 #' n_pending(ep)
 #'
+#' # A factor that is itself a process.
+#' # The plug-in bet again: before each flip, guess the chance of heads from
+#' # the flips so far, and bet accordingly against a fair coin.
+#' flips <- observations()
+#' guess <- combine(
+#'   \(heads, n) (heads + 1) / (n + 2),
+#'   running_sum(flips), counter(flips)
+#' )
+#' bet <- combine(
+#'   \(flip, p) ifelse(flip == 1, p, 1 - p) / 0.5,
+#'   flips, lag(guess)
+#' )
+#' ep <- product_process(bet)
+#' set.seed(1)
+#' update(ep, new_x = rbinom(200, 1, 0.7))
+#' stopping_time(above(1 / 0.05), ep)
+#'
 #' @export
 product_process <- S7::new_class("product_process",
   parent = process,
   properties = list(
-    factor = S7::new_union(NULL, S7::class_function, batch),
+    factor = S7::new_union(NULL, S7::class_function, batch, process),
     conditional = S7::new_union(NULL, S7::class_function)
   ),
   constructor = function(factor = NULL, conditional = NULL, stream = NULL) {
@@ -174,8 +206,15 @@ product_process <- S7::new_class("product_process",
       stop("Provide exactly one of `factor` and `conditional`.")
     }
     if (!is.null(factor) && !is.function(factor) &&
-          !S7::S7_inherits(factor, batch)) {
-      stop("`factor` must be a function or a batch().")
+          !S7::S7_inherits(factor, batch) &&
+          !S7::S7_inherits(factor, process)) {
+      stop("`factor` must be a function, a batch() or a process.")
+    }
+    if (S7::S7_inherits(factor, process) && !is.null(stream)) {
+      stop(
+        "A product of a factor process takes its data from that process, ",
+        "so it cannot have a stream of its own."
+      )
     }
     if (!is.null(conditional) && !is.function(conditional)) {
       stop("`conditional` must be a function.")
@@ -354,6 +393,9 @@ current_batch <- function(process) {
 #' @rdname update.process
 #' @usage NULL
 S7::method(update, product_process) <- function(object, new_x = NULL, ...) {
+  if (has_factor_process(object)) {
+    return(update_leaves(object, new_x))
+  }
   state <- object@state
 
   new_x <- new_data(object, new_x)
@@ -426,6 +468,9 @@ consume <- function(process, new_x) {
 }
 
 S7::method(reset, product_process) <- function(object, ...) {
+  if (has_factor_process(object)) {
+    return(reset_leaves(object))
+  }
   reset_product_state(object@state)
 
   # Reset stream if attached
@@ -437,12 +482,41 @@ S7::method(reset, product_process) <- function(object, ...) {
 }
 
 S7::method(n_obs, product_process) <- function(process, ...) {
+  if (has_factor_process(process)) {
+    return(n_obs(process@factor))
+  }
   process@state$n
 }
 
 S7::method(path, product_process) <- function(process, log = FALSE, ...) {
-  log_values <- log_history(process@state)
+  log_values <- if (has_factor_process(process)) {
+    factor_process_log_path(process@factor)
+  } else {
+    log_history(process@state)
+  }
   if (log) log_values else exp(log_values)
+}
+
+S7::method(leaves, product_process) <- function(process, ...) {
+  if (has_factor_process(process)) leaves(process@factor) else list(process)
+}
+
+# Is the factor itself a process, with the product worked out from its path?
+has_factor_process <- function(x) S7::S7_inherits(x@factor, process)
+
+# The log of the running product of a factor process.
+factor_process_log_path <- function(factor) {
+  factors <- path(factor)
+  if (is_tabular(factors) || !is.numeric(factors)) {
+    stop("The factor process must take single numeric values.", call. = FALSE)
+  }
+  if (anyNA(factors)) {
+    stop("The factor process has a missing or undefined value.", call. = FALSE)
+  }
+  if (any(factors < 0)) {
+    stop("Factors must be non-negative.", call. = FALSE)
+  }
+  accumulate(0, log(factors))
 }
 
 S7::method(initial, product_process) <- function(process, log = FALSE, ...) {
@@ -454,7 +528,7 @@ S7::method(value, product_process) <- function(process, n = 1L, log = FALSE,
                                                ...) {
   # On the natural scale by default, so the product starts at 1. The current
   # value comes from the running total, which is exact before any data too.
-  if (n == 1L) {
+  if (n == 1L && !has_factor_process(process)) {
     log_value <- process@state$log_value
     return(if (log) log_value else exp(log_value))
   }
@@ -463,8 +537,12 @@ S7::method(value, product_process) <- function(process, n = 1L, log = FALSE,
 
 S7::method(print, product_process) <- function(x, ...) {
   cat("Product process\n")
-  cat("Current value:", format(exp(x@state$log_value), digits = 4), "\n")
-  cat("Number of observations:", x@state$n, "\n")
+  cat("Current value:", format(value(x), digits = 4), "\n")
+  cat("Number of observations:", n_obs(x), "\n")
+  if (has_factor_process(x)) {
+    cat("Factor:", x@factor@description, "\n")
+    return(invisible(x))
+  }
   cat("Stream attached:", if (is.null(x@stream)) "No" else "Yes", "\n")
   if (n_pending(x) > 0L) {
     cat("Observations waiting for their batch:", n_pending(x), "\n")
