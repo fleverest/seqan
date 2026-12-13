@@ -288,7 +288,7 @@ derived_process <- S7::new_class("derived_process",
   )
 )
 
-# How plot() draws a process: its label, a line of explanation, and whether it
+# How as_mermaid() draws a process: its label, a line of explanation, and whether it
 # holds data, accumulates, combines or decides. Returns the process.
 drawn_as <- function(process, label, sub, kind) {
   process@state$draw <- list(label = label, sub = sub, kind = kind)
@@ -586,7 +586,7 @@ combine <- function(f, ..., vectorised = FALSE) {
     compute = if (vectorised) compute,
     description = sprintf("Combination of %d processes", length(processes))
   )
-  # For plot(): the function by name, if it was given by name
+  # For as_mermaid(): the function by name, if it was given by name
   f_text <- paste(deparse(f_name), collapse = " ")
   named <- is.name(f_name) ||
     (is.call(f_name) && nchar(f_text) <= 24L &&

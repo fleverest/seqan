@@ -17,8 +17,6 @@ Roxygen: list(markdown = TRUE)
 Depends:
     R (>= 4.1.0)
 Imports:
-    graphics,
-    grid,
     S7 (>= 0.2.2),
     stats,
     utils
@@ -44,7 +42,7 @@ Collate:
     'alpha.R'
     'sequential_test.R'
     'stopped.R'
-    'plot.R'
+    'mermaid.R'
     'rebalanced.R'
     'sources.R'
     'sprt.R'

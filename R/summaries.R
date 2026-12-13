@@ -539,7 +539,7 @@ summarise_process <- function(x, summarise, start, description, draw,
     description = description,
     predictable = predictable
   )
-  # For plot(): the function that made it, and what it keeps
+  # For as_mermaid(): the function that made it, and what it keeps
   drawn_as(summary, draw[1L], draw[2L], "accumulate")
 }
 

@@ -53,6 +53,7 @@ reference:
   - value
   - n_obs
   - reset
+  - as_mermaid
 - title: Sources and streams
   contents:
   - data_source

@@ -10,7 +10,20 @@ vignette: >
 ```{r, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4)
 library(seqan)
+
+# Mermaid draws whatever is in an element of class "mermaid"
+show_diagram <- function(x, ...) {
+  cat(
+    '<pre class="mermaid" style="background: none; border: none; text-align: center;">',
+    as_mermaid(x, ...), "</pre>", sep = "\n"
+  )
+}
 ```
+
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({ startOnLoad: true });
+</script>
 
 Most sequential tests are assembled from the same few parts. Some summaries of
 the data are kept up to date. A bet on the next observation is made from where
@@ -27,7 +40,9 @@ uses them twice:
    of two ALPHA martingales.
 
 In both cases a diagram of the processes is shown next to the code, and the
-two have the same shape.
+two have the same shape. The diagrams are drawn from the processes themselves
+by `as_mermaid()`; seeing them needs an internet connection, to load
+[Mermaid](https://mermaid.js.org).
 
 `vignette("notation")` sets out the mathematics each function stands for.
 
@@ -131,9 +146,14 @@ $$M_0 = 1, \qquad M_t = \prod_{i \le t} F_i.$$
 
 As processes, that looks like this:
 
-```{r, echo = FALSE, out.width = "100%", fig.alt = "How one ALPHA martingale is built from processes"}
-knitr::include_graphics("figures/alpha-martingale.svg")
+```{r, echo = FALSE, results = "asis"}
+show_diagram(seqan::alpha_mart(N = 1000, eta0 = 0.56))
 ```
+
+Grey boxes hold the data or a lagged copy of something, green ones accumulate
+over the draws, and purple ones combine several processes at each draw. A
+heavy outline marks a process that is `predictable()`: its value at each draw
+was known before the draw.
 
 ### The code
 
@@ -235,15 +255,15 @@ Each line of `alpha_mart()` is one or two boxes.
 
 | Code | Box | What it does |
 |---|---|---|
-| `x` | `x` | The scores $A_t$, one per draw. `alpha_mart()` is given this process; it does not care where the scores come from. |
+| `x` | `observations()` | The scores $A_t$, one per draw. `alpha_mart()` is given this process; it does not care where the scores come from, and in the diagram they are the data themselves. |
 | `running_sum(x)`, `counter(x)`, `running_variance(x)` | The same three boxes | The sum $S_t$, the number $t$ and the variance $V_t$ of the scores so far. |
-| `remaining_mean(x, pop_size = N, pop_mean = mu)` | `remaining_mean(x)` | If the whole population had mean $\mu$, the mean of the part not yet drawn: $m_t$. |
+| `remaining_mean(x, pop_size = N, pop_mean = mu)` | `remaining_mean()` | If the whole population had mean $\mu$, the mean of the part not yet drawn: $m_t$. |
 | `total <- lag(...)`, `seen <- lag(...)`, `var <- lag(...)`, `m <- lag(...)` | The four `lag()` boxes | Each summary as it stood before the draw: $S_{t-1}$, $t - 1$, $V_{t-1}$ and $m_{t-1}$. $m_{t-1}$ is the null's claim about the next draw. |
-| `eta <- combine(estim_mean, ...)` | `eta <- combine(estim_mean, ...)` | The guess at the mean, from the four lagged summaries: $\eta_{t-1}$. |
-| `combine(alpha_term, ...)` | `combine(alpha_term, ...)` | The payoff of each draw, from the score, $m_{t-1}$ and $\eta_{t-1}$: $F_t$. |
-| `product_process(term)` | `product_process(...)` | The running product of the payoffs: $M_t$. |
+| `eta <- combine(...)` | `combine(estimate, ...)` | The guess at the mean, from the four lagged summaries: $\eta_{t-1}$. |
+| `term <- combine(...)` | `combine(factor, ...)` | The payoff of each draw, from the score, $m_{t-1}$ and $\eta_{t-1}$: $F_t$. |
+| `product_process(term)` | `product_process()` | The running product of the payoffs: $M_t$. |
 
-The four `lag()` calls are the row of grey boxes. Everything above them
+The four `lag()` calls are the row of grey boxes with heavy outlines. Everything above them
 looks at the data up to and including the current draw; everything below
 them, except `x` itself, sees only the past.
 
@@ -357,9 +377,23 @@ of the two martingales, each frozen at $\tau_l$, reaches $1/\alpha$:
 $$M_t = \min_l M^{(l)}_{t \wedge \tau_l}, \qquad
 \tau = \min\{t : M_t \ge 1/\alpha\}.$$
 
-```{r, echo = FALSE, out.width = "100%", fig.alt = "How a plurality audit is built from two ALPHA martingales"}
-knitr::include_graphics("figures/plurality-audit.svg")
+```{r, echo = FALSE, results = "asis"}
+local({
+  assorter <- function(winner, loser) {
+    \(ballot) (1 + (ballot == winner) - (ballot == loser)) / 2
+  }
+  ballots <- observations()
+  tau <- above(20)
+  pairwise <- lapply(c(2, 3), function(loser) {
+    scores <- combine(assorter(1, loser), ballots)
+    stopped(seqan::alpha_mart(scores, N = 10000, eta0 = 0.55), stopping_time = tau)
+  })
+  show_diagram(sequential_test(min_process(pairwise), reject = tau))
+})
 ```
+
+Each `alpha_mart()` box stands for the whole of the first diagram. Amber
+boxes stop or decide.
 
 ### The code
 
@@ -398,12 +432,12 @@ their minimum, which gives $\tau$.
 
 | Code | Box | What it does |
 |---|---|---|
-| `ballots <- observations()` | `ballots <- observations()` | The ballots $X_t$ as drawn, by candidate number. This is the only process that holds data. |
-| `combine(assorter(1, loser), ballots)` | The two `combine(assorter(...))` boxes | Turns each ballot into a score $A^{(l)}_t$ of 0, ½ or 1. Both read the same `ballots`, so each ballot is stored once and scored twice. |
-| `alpha_mart(scores, ...)` | `alpha_mart(scores, ...)` | The whole of the first diagram, with these scores as its `x`: $M^{(l)}$. |
-| `stopped(mart, stopping_time = tau)` | `stopped(...)` | The martingale, frozen at the value it had when it first reached 20: $M^{(l)}_{t \wedge \tau_l}$. |
-| `min_process(pairwise)` | `min_process(pairwise)` | The smaller of the two stopped martingales: $M_t$. |
-| `sequential_test(..., reject = tau)` | `sequential_test(...)` | Rejects when that minimum reaches 20, at $\tau$. |
+| `ballots <- observations()` | `observations()` | The ballots $X_t$ as drawn, by candidate number. This is the only process that holds data. |
+| `combine(assorter(1, loser), ballots)` | The two `combine(assorter(1, loser), ...)` boxes | Turns each ballot into a score $A^{(l)}_t$ of 0, ½ or 1. Both read the same `ballots`, so each ballot is stored once and scored twice. |
+| `alpha_mart(scores, ...)` | `alpha_mart()` | The whole of the first diagram, with these scores as its `x`: $M^{(l)}$. |
+| `stopped(mart, stopping_time = tau)` | `stopped()` | The martingale, frozen at the value it had when it first reached 20: $M^{(l)}_{t \wedge \tau_l}$. |
+| `min_process(pairwise)` | `min_process()` | The smaller of the two stopped martingales: $M_t$. |
+| `sequential_test(..., reject = tau)` | `sequential_test()` | Rejects when that minimum reaches 20, at $\tau$. |
 
 The `lapply()` over the losing candidates is the fork in the diagram: one pass
 through its body draws one column.
