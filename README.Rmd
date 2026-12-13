@@ -38,93 +38,119 @@ remotes::install_github("fleverest/seqan")
 
 ## Sources, streams and processes
 
-These examples involve no testing: they show how data reach a process, using
-the simplest one there is, a counter.
+These examples involve no testing. They show how data reach a process, using a
+common monitoring task: keeping the mean and variance of a set of readings up
+to date as more of them arrive.
 
-### Using a local vector as a data source
+### A data source
+
+A thermometer logs a temperature, in Fahrenheit, every so often. A source
+wraps the vector the readings are collected in.
 
 ```{r}
-x <- c(4, 2, 1, 5, 3)
-src <- vector_source(x)
+readings <- c(68.2, 67.6, 68.7, 69.8, 69.3)
+src <- vector_source(readings)
 
-get_n(src, 1, 3)
-get_rest(src, 3)
 get_length(src)
-
-# Peek inside.
-str(src)
+get_n(src, from = 1, n = 3)
+get_rest(src, from = 3)
 ```
 
-### Using a stream
+### A stream
+
+A stream remembers how much of a source has been read, and can transform the
+records on their way through. This one converts the readings to Celsius.
 
 ```{r}
-s <- stream(source = src, transform_records = function(x) x + 1)
+celsius <- stream(src, transform_records = function(x) (x - 32) / 1.8)
 
-s
-as.list(s@state)
+fetch(celsius)
+fetch(celsius)  # nothing new yet
 
-fetch(s)
-fetch(s)
-
-x <- c(x, c(8, 5))
-
-fetch(s)
-
-s
-as.list(s@state)
+readings <- c(readings, 70.1, 68.9)
+fetch(celsius)  # only the readings added since
 ```
 
-### Using a simple process, with no data source
+### A process, fed directly
+
+A process is updated with new data and keeps the path of its value. Here are a
+running mean and a running variance, fed by hand.
 
 ```{r}
-n_seen <- counter()
+average <- running_mean()
+spread <- running_variance()
 
-n_seen
-value(n_seen)
+update(average, new_x = c(20.1, 19.8, 20.4))
+update(spread, new_x = c(20.1, 19.8, 20.4))
 
-update(n_seen, new_x = c(2, 1, 7))
+average
+value(average)       # the mean so far
+value(average, Inf)  # the mean after each reading
+value(spread)
 
-n_seen
-value(n_seen)  # current value
-value(n_seen, Inf)  # history of all values
+update(average, new_x = c(21.0, 20.7))
+value(average)
+value(average, Inf)
 
-update(n_seen, new_x = c(-1, 5, 3))
-value(n_seen)
-value(n_seen, Inf)
-
-reset(n_seen)
-value(n_seen)
-value(n_seen, Inf)
-
-update(n_seen, new_x = c(1, 3, 2))
-value(n_seen)
-value(n_seen, Inf)
-
-# Peek inside...
-str(n_seen)
-as.list(n_seen@state)
+reset(average)
+value(average)  # no data, no mean
 ```
 
-### Using a simple process, with a local data source
+Neither process stores the readings: each update only needs the new ones.
+`running_variance()` gives the population variance, which divides by the
+number of readings; `var()` divides by one fewer.
+
+### A process, fed from a stream
+
+Give a process a stream and `update()` fetches whatever is new. Each process
+needs a stream of its own, because a stream hands every record out once.
 
 ```{r}
-reset(s)
+average <- running_mean(
+  stream(src, transform_records = function(x) (x - 32) / 1.8)
+)
+spread <- running_variance(
+  stream(src, transform_records = function(x) (x - 32) / 1.8)
+)
 
-n_seen2 <- counter(s)
+update(average)
+update(spread)
 
-n_seen2
+average
+spread
 
-update(n_seen2)
+# Two more readings come in
+readings <- c(readings, 71.4, 72.0)
+update(average)
+update(spread)
 
-n_seen2
-value(n_seen2)
-
-x <- c(x, c(8, 9))
-update(n_seen2)
-
-n_seen2
-value(n_seen2)
+value(average)
+value(spread)
 ```
+
+### Tables of records
+
+A record can also be a row of a matrix or data frame, with a stream picking
+out the number a process needs. Here each record is a reading from one of two
+sensors, and the process follows the first sensor only.
+
+```{r}
+log <- data.frame(
+  sensor = c("a", "b", "a", "a", "b"),
+  celsius = c(20.1, 23.4, 19.8, 20.4, 23.9)
+)
+
+sensor_a <- running_mean(stream(
+  vector_source(log),
+  transform_records = function(rows) rows$celsius[rows$sensor == "a"]
+))
+update(sensor_a)
+
+value(sensor_a, Inf)
+n_obs(sensor_a)
+```
+
+A process that simply counts records, `counter()`, is also provided.
 
 ## Sequential tests
 
@@ -139,7 +165,7 @@ sequential_test(process, reject = above(20), accept = below(0.05))
 The test makes whichever decision comes first, and until then its decision is
 `"continue"`. The tests below are fed directly with
 `update(test, new_x = ...)`, but the process underneath can also be given a
-stream, exactly like the counter above.
+stream, exactly like the running mean above.
 
 ### Betting against a fair coin
 
