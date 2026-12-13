@@ -25,12 +25,9 @@ VignetteBuilder: knitr
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.2
 Collate: 
-    'records.R'
     'base_classes.R'
-    'counter.R'
-    'running.R'
     'stopping_rule.R'
-    'combine.R'
+    'records.R'
     'algebra.R'
     'batch.R'
     'product_process.R'
@@ -38,4 +35,5 @@ Collate:
     'sources.R'
     'sprt.R'
     'stopped.R'
+    'summaries.R'
     'zzz.R'

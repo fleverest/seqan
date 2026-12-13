@@ -1,5 +1,101 @@
-#' @include base_classes.R
+#' @include base_classes.R records.R
 NULL
+
+# The summaries seqan provides: counts, sums, means and variances of the values
+# seen so far. Each has a version that receives data itself and keeps only its
+# running totals (defined first), and a version that summarises another process
+# (at the end). The exported functions choose between them.
+
+# Counter ---------------------------------------------------------------------
+
+#' Counter
+#'
+#' @description
+#' A simple process that counts the number of records seen so far: the
+#' elements of a vector, or the rows of a matrix or data frame.
+#'
+#' @inheritParams running_summaries
+#' @return A [process].
+#' 
+#' @examples
+#' 
+#' n_seen <- counter()
+#' update(n_seen, new_x = c(1, 2, 3))
+#' value(n_seen)
+#' 
+#' @name counter
+NULL
+
+counter_leaf <- S7::new_class("counter",
+  parent = process,
+  constructor = function(stream = NULL) {
+    state <- new.env(parent = emptyenv())
+    state$n <- 0L
+    state$values <- integer(0)
+    S7::new_object(
+      S7::S7_object(),
+      stream = stream,
+      description = "Data point counter",
+      state = state
+    )
+  }
+)
+
+#' @rdname update.process
+#' @usage NULL
+S7::method(update, counter_leaf) <- function(object, new_x = NULL, ...) {
+  process <- object
+  new_x <- new_data(process, new_x)
+
+  new_len <- n_records(new_x)
+
+  # Update statistics
+  process@state$values <- c(
+    process@state$values,
+    process@state$n + seq_len(new_len)
+  )
+  process@state$n <- process@state$n + new_len
+  
+  invisible(process)
+}
+
+S7::method(reset, counter_leaf) <- function(object, ...) {
+  # Reset count to zero
+  object@state$n <- 0L
+  object@state$values <- integer(0)
+  
+  # Reset stream if attached
+  if (!is.null(object@stream)) {
+    reset(object@stream)
+  }
+  
+  invisible(object)
+}
+
+S7::method(print, counter_leaf) <- function(x, ...) {
+  cat("Counter\n")
+  cat("Number of observations:", x@state$n, "\n")
+  if (!is.null(x@stream)) {
+    cat("Stream attached: Yes\n")
+  } else {
+    cat("Stream attached: No\n")
+  }
+  invisible(x)
+}
+
+S7::method(value, counter_leaf) <- function(process, n = 1L, ...) {
+  # The count so far, which is zero before any data
+  if (n == 1L) {
+    return(process@state$n)
+  }
+  tail(process@state$values, n = n)
+}
+
+S7::method(n_obs, counter_leaf) <- function(process, ...) {
+  process@state$n
+}
+
+# Running mean, variance and remaining mean ------------------------------------
 
 #' Running sum, mean and variance
 #'
@@ -355,4 +451,144 @@ S7::method(print, remaining_mean_leaf) <- function(x, ...) {
   cat("Number of observations:", x@state$n, "\n")
   cat("Stream attached:", if (is.null(x@stream)) "No" else "Yes", "\n")
   invisible(x)
+}
+
+# Summaries of another process, and the exported functions ---------------------
+
+
+# What a summary is asked to summarise: another process, or data it receives
+# itself, fed directly or fetched from a stream.
+summary_input <- function(x, stream) {
+  if (is_process(x)) {
+    if (!is.null(stream)) {
+      stop("A summary of a process cannot also have a stream.", call. = FALSE)
+    }
+    return(list(process = x, stream = NULL))
+  }
+  if (is_stream(x)) {
+    if (!is.null(stream)) {
+      stop("Give the stream once, as `x` or as `stream`.", call. = FALSE)
+    }
+    return(list(process = NULL, stream = x))
+  }
+  if (!is.null(x)) {
+    stop("`x` must be a process or a stream.", call. = FALSE)
+  }
+  list(process = NULL, stream = stream)
+}
+
+# Mean and population variance after each value (Welford's update).
+running_moments <- function(values) {
+  k <- length(values)
+  if (k == 0L) {
+    return(list(means = numeric(0), variances = numeric(0)))
+  }
+  counts <- seq_len(k)
+  means <- cumsum(values) / counts
+  growth <- (values - c(values[1L], means[-k])) * (values - means)
+  list(means = means, variances = cumsum(growth) / counts)
+}
+
+summarise_process <- function(x, summarise, start, description) {
+  derive(
+    list(x),
+    compute = function(paths) summarise(paths[[1L]]),
+    start = function(initials) start,
+    description = description
+  )
+}
+
+#' @rdname running_summaries
+#' @export
+running_sum <- function(x = NULL, stream = NULL) {
+  input <- summary_input(x, stream)
+  of <- input$process
+  if (is.null(of)) {
+    of <- observations(input$stream)
+  }
+  summarise_process(
+    of,
+    function(values) cumsum(check_numeric_path(values, "running_sum()")),
+    start = 0, description = "Running sum"
+  )
+}
+
+#' @rdname running_summaries
+#' @export
+running_mean <- function(x = NULL, stream = NULL) {
+  input <- summary_input(x, stream)
+  if (is.null(input$process)) {
+    return(running_mean_leaf(stream = input$stream))
+  }
+  summarise_process(
+    input$process,
+    function(values) {
+      running_moments(check_numeric_path(values, "running_mean()"))$means
+    },
+    start = NaN, description = "Running mean"
+  )
+}
+
+#' @rdname running_summaries
+#' @export
+running_variance <- function(x = NULL, stream = NULL) {
+  input <- summary_input(x, stream)
+  if (is.null(input$process)) {
+    return(running_variance_leaf(stream = input$stream))
+  }
+  summarise_process(
+    input$process,
+    function(values) {
+      running_moments(check_numeric_path(values, "running_variance()"))$variances
+    },
+    start = NaN, description = "Running variance"
+  )
+}
+
+#' @rdname remaining_mean
+#' @export
+remaining_mean <- function(x = NULL, pop_size, pop_mean, stream = NULL) {
+  input <- summary_input(x, stream)
+  if (is.null(input$process)) {
+    return(remaining_mean_leaf(
+      pop_size = pop_size, pop_mean = pop_mean, stream = input$stream
+    ))
+  }
+  check_population(pop_size, pop_mean)
+  summarise_process(
+    input$process,
+    function(values) {
+      check_numeric_path(values, "remaining_mean()")
+      n <- seq_along(values)
+      if (length(values) > pop_size) {
+        stop(
+          sprintf(
+            "There are %d observations, but the population holds only %d.",
+            length(values), pop_size
+          ),
+          call. = FALSE
+        )
+      }
+      remaining <- (pop_size * pop_mean - cumsum(values)) / (pop_size - n)
+      # Nothing is left once the whole population is sampled
+      remaining[n == pop_size] <- NaN
+      remaining
+    },
+    start = pop_mean,
+    description = "Mean of the unsampled part of a finite population"
+  )
+}
+
+#' @rdname counter
+#' @export
+counter <- function(x = NULL, stream = NULL) {
+  input <- summary_input(x, stream)
+  if (is.null(input$process)) {
+    return(counter_leaf(stream = input$stream))
+  }
+  summarise_process(
+    input$process,
+    function(values) seq_len(n_records(values)),
+    start = 0L, description = "Data point counter"
+  )
 }
