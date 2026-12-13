@@ -307,6 +307,27 @@ path <- c(path, rep(M, length(flips) - n))            # waiting for the next bat
 all.equal(path, value(m, Inf))
 ```
 
+Plotted against $t$, the product is flat while a batch fills and moves only at
+the observations $n_k$ that complete one (dashed lines). The gaps between
+those lines are the sizes $s_k$: wide while the product is below 4 (dotted
+line), narrow once it is above. The last three flips are still waiting, so
+the path ends flat.
+
+```{r batch-path, fig.width = 7, fig.height = 3.6, fig.alt = "Step plot of the product against the number of flips, changing only where batches complete"}
+done <- batches(m)
+plot(
+  0:n_obs(m), c(1, value(m, Inf)), type = "s",
+  xlab = "Observations, t", ylab = expression(M[t]), las = 1
+)
+abline(v = done$n, lty = 2, col = "grey60")           # n_k
+abline(h = 4, lty = 3, col = "grey40")                # where the size changes
+points(done$n, done$value, pch = 19)                  # M at n_k
+axis(
+  3, at = done$n, labels = paste0("n", seq_along(done$n)),
+  tick = FALSE, line = -0.8, cex.axis = 0.8
+)
+```
+
 ### Batches of another process
 
 With `x`, the batches are taken from the values of a process $A$ in place of
