@@ -2,13 +2,10 @@
 % Please edit documentation in R/plot.R
 \name{plot.process}
 \alias{plot.process}
-\alias{plot,seqan::process-method}
-\alias{plot,seqan::sequential_test-method}
+\alias{plot.sequential_test}
 \title{Plot the path of a process or a test}
 \usage{
-\S3method{plot}{process}(x, ...)
-
-\S3method{plot}{sequential_test}(x, ...)
+plot(x, ...)
 }
 \arguments{
 \item{x}{A \link{process} or a \code{\link[=sequential_test]{sequential_test()}}.}

@@ -38,8 +38,9 @@ NULL
 #' plot(test, log = "y")
 #'
 #' @name plot.process
+#' @aliases plot.sequential_test
 #' @importFrom graphics plot
-#' @usage NULL
+#' @usage plot(x, ...)
 NULL
 
 plot_path <- function(x, thresholds = numeric(), ...) {
@@ -69,15 +70,11 @@ plot_path <- function(x, thresholds = numeric(), ...) {
   }
 }
 
-#' @rdname plot.process
-#' @usage \S3method{plot}{process}(x, ...)
 S7::method(plot, process) <- function(x, ...) {
   plot_path(x, ...)
   invisible(x)
 }
 
-#' @rdname plot.process
-#' @usage \S3method{plot}{sequential_test}(x, ...)
 S7::method(plot, sequential_test) <- function(x, ...) {
   rules <- list(x@reject, x@accept)
   thresholds <- unlist(lapply(rules, function(rule) {
