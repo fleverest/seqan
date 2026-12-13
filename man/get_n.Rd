@@ -16,8 +16,8 @@ get_n(source, from, n, ...)
 \item{...}{Additional arguments passed to methods}
 }
 \value{
-Vector of at most \code{n} records; empty if \code{from} is past the end of
-the source
+At most \code{n} records: a vector, or a matrix or data frame with one
+record per row. Empty if \code{from} is past the end of the source.
 }
 \description{
 Get n records from source

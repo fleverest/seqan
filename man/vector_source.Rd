@@ -2,14 +2,14 @@
 % Please edit documentation in R/sources.R
 \name{vector_source}
 \alias{vector_source}
-\title{Source data from a vector in an environment.}
+\title{Source data from a vector or table in an environment.}
 \usage{
 vector_source(x, env = parent.frame())
 }
 \arguments{
-\item{x}{The vector containing the data: a variable (\code{x}), its name as a
-string (\code{"x"}), or an expression that evaluates to a vector
-(\code{my_list$data}).}
+\item{x}{The data: a variable (\code{x}), its name as a string (\code{"x"}), or an
+expression (\code{my_list$data}), evaluating to a vector, or to a matrix or
+data frame with one record per row.}
 
 \item{env}{The environment in which \code{x} is evaluated. Enclosing
 environments are searched too.}
@@ -18,8 +18,10 @@ environments are searched too.}
 A vector_source object.
 }
 \description{
-The vector is looked up afresh on every access, so data appended to it after
+The data are looked up afresh on every access, so records appended after
 the source was created are seen by the source.
+
+A record is one element of a vector, or one row of a matrix or data frame.
 }
 \examples{
 
@@ -30,5 +32,11 @@ src <- vector_source(x)
 get_n(src, from = 1, n = 3)
 # Returns c(4, 5)
 get_rest(src, from = 4)
+
+# The rows of a matrix are its records
+counts <- rbind(c(3, 1), c(2, 2), c(0, 4))
+rows <- vector_source(counts)
+get_length(rows)
+get_n(rows, from = 2, n = 1)
 
 }

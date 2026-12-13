@@ -11,7 +11,8 @@ counter(stream = NULL)
 directly with \code{update(counter, new_x = data)}}
 }
 \description{
-A simple process that counts the number of data points seen so far.
+A simple process that counts the number of records seen so far: the
+elements of a vector, or the rows of a matrix or data frame.
 }
 \examples{
 

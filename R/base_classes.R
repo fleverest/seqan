@@ -34,8 +34,8 @@ data_source <- S7::new_class("data_source",
 #' @param from Starting position, 1-indexed
 #' @param n Number of records to retrieve
 #' @param ... Additional arguments passed to methods
-#' @return Vector of at most `n` records; empty if `from` is past the end of
-#'   the source
+#' @return At most `n` records: a vector, or a matrix or data frame with one
+#'   record per row. Empty if `from` is past the end of the source.
 #' @export
 get_n <- S7::new_generic("get_n", "source", function(source, from, n, ...) {
   S7::S7_dispatch()
@@ -46,8 +46,8 @@ get_n <- S7::new_generic("get_n", "source", function(source, from, n, ...) {
 #' @param source A data_source object
 #' @param from Starting position, 1-indexed
 #' @param ... Additional arguments passed to methods
-#' @return Vector of remaining records; empty if `from` is past the end of
-#'   the source
+#' @return The remaining records: a vector, or a matrix or data frame with one
+#'   record per row. Empty if `from` is past the end of the source.
 #' @export
 get_rest <- S7::new_generic("get_rest", "source", function(source, from, ...) {
   S7::S7_dispatch()
@@ -57,7 +57,7 @@ get_rest <- S7::new_generic("get_rest", "source", function(source, from, ...) {
 #'
 #' @param source A data_source object
 #' @param ... Additional arguments passed to methods
-#' @return Integer length of data source
+#' @return The number of records in the data source
 #' @export
 get_length <- S7::new_generic("get_length", "source", function(source, ...) {
   S7::S7_dispatch()
@@ -73,7 +73,9 @@ get_length <- S7::new_generic("get_length", "source", function(source, ...) {
 #' @details
 #' A stream:
 #' - Wraps a data_source and tracks the current position
-#' - Optionally transforms records via a transformation function
+#' - Optionally transforms records via a transformation function, which is
+#'   given each batch of fetched records (a vector, or a matrix or data frame
+#'   with one record per row) and returns what the process should receive
 #' - Provides a stateful interface for fetching unseen data
 #'
 #' Concrete implementations must provide methods for:
@@ -132,7 +134,7 @@ S7::method(fetch, stream) <- function(stream, ...) {
   raw_data <- get_rest(stream@source, from = current_idx)
 
   # Update state to reflect we've consumed this data
-  stream@state$current_idx <- current_idx + length(raw_data)
+  stream@state$current_idx <- current_idx + n_records(raw_data)
 
   # Transform and return
   stream@transform_records(raw_data)

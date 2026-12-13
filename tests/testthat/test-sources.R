@@ -95,3 +95,33 @@ test_that("line counting works across chunk boundaries", {
   path <- withr::local_tempfile(lines = as.character(1:100))
   expect_equal(count_lines(path, chunk_size = 7), 100)
 })
+
+test_that("vector_source treats the rows of a matrix as records", {
+  counts <- rbind(c(3, 1), c(2, 2), c(0, 4), c(1, 3))
+  src <- vector_source(counts)
+
+  expect_equal(get_length(src), 4)
+  expect_equal(get_n(src, from = 2, n = 2), counts[2:3, ])
+  expect_equal(get_n(src, from = 4, n = 10), counts[4, , drop = FALSE])
+  expect_equal(get_rest(src, from = 3), counts[3:4, ])
+
+  # Past the end: no rows, but still two columns
+  expect_equal(dim(get_rest(src, from = 5)), c(0L, 2L))
+  expect_equal(dim(get_n(src, from = 5, n = 2)), c(0L, 2L))
+
+  # Rows appended later are seen
+  counts <- rbind(counts, c(4, 0))
+  expect_equal(get_length(src), 5)
+  expect_equal(get_rest(src, from = 5), rbind(c(4, 0)))
+})
+
+test_that("vector_source treats the rows of a data frame as records", {
+  ballots <- data.frame(id = 1:3, vote = c("a", "b", "a"))
+  src <- vector_source(ballots)
+
+  expect_equal(get_length(src), 3)
+  expect_equal(get_n(src, from = 2, n = 1), ballots[2, ])
+  expect_equal(get_rest(src, from = 2), ballots[2:3, ])
+  expect_equal(nrow(get_rest(src, from = 4)), 0)
+  expect_named(get_rest(src, from = 4), c("id", "vote"))
+})

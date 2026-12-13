@@ -200,6 +200,26 @@ test_that("batches work on matrix rows", {
   expect_equal(n_pending(ep), 1)
 })
 
+test_that("matrix rows reach a batched process through a stream", {
+  share <- function(x) 2 * sum(x[, 1]) / sum(x)
+  rows <- rbind(c(3, 1), c(1, 1), c(1, 3))
+  ep <- product_process(
+    batch(share, size = 2),
+    stream = stream(vector_source(rows))
+  )
+
+  update(ep)
+  expect_equal(value(ep, Inf), c(1, 4 / 3, 4 / 3))
+  expect_equal(n_pending(ep), 1)
+
+  # The next rows arrive later; the held row completes a batch with the first
+  rows <- rbind(rows, c(0, 2), c(4, 0))
+  update(ep)
+  expect_equal(value(ep, Inf), c(1, 4 / 3, 4 / 3, 4 / 9, 4 / 9))
+  expect_equal(outcomes(ep), rows[1:4, ])
+  expect_equal(n_pending(ep), 1)
+})
+
 test_that("a batch e-variable must give a single e-value", {
   ep <- product_process(batch(function(x) rep(2, length(x)), size = 3))
   expect_error(update(ep, new_x = 1:3), "one value for its batch")
