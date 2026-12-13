@@ -348,31 +348,22 @@ draw_process <- function(x, expand = FALSE, cex = 1, ...) {
     ys <- py[chain]
     ys[1L] <- ys[1L] - height / 2
     ys[k] <- ys[k] + height / 2
-    # A smooth curve across each gap between layers, leaving and arriving
-    # vertically, and a straight run down through any layer passed on the way
-    pen <- grid::gpar(col = ink, lwd = 1.1, fill = ink)
-    head <- grid::arrow(
-      length = grid::unit(0.09, "inches"), type = "closed", angle = 22
-    )
-    from_x <- xs[1L]
-    from_y <- ys[1L]
-    for (step in seq_len(k - 1L)) {
-      final <- step == k - 1L
-      to_x <- xs[step + 1L]
-      to_y <- if (final) ys[k] else ys[step + 1L] + height / 2
-      mid <- (from_y + to_y) / 2
-      grid::grid.bezier(
-        c(from_x, from_x, to_x, to_x), c(from_y, mid, mid, to_y),
-        gp = pen, arrow = if (final) head
-      )
-      if (!final) {
-        grid::grid.lines(
-          c(to_x, to_x), c(to_y, to_y - height), gp = pen
-        )
-        from_x <- to_x
-        from_y <- to_y - height
-      }
+    # Straight lines between layers, with a vertical run down through any
+    # layer passed on the way
+    line_x <- xs[1L]
+    line_y <- ys[1L]
+    for (step in seq_len(k - 1L)[-(k - 1L)]) {
+      top <- ys[step + 1L] + height / 2
+      line_x <- c(line_x, xs[step + 1L], xs[step + 1L])
+      line_y <- c(line_y, top, top - height)
     }
+    grid::grid.lines(
+      c(line_x, xs[k]), c(line_y, ys[k]),
+      gp = grid::gpar(col = ink, lwd = 1.1, fill = ink, linejoin = "round"),
+      arrow = grid::arrow(
+        length = grid::unit(0.09, "inches"), type = "closed", angle = 22
+      )
+    )
   }
   for (i in which(is_box)) {
     node <- nodes[[points$node[i]]]
