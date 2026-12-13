@@ -27,25 +27,28 @@ hypotheses. The test continues until there is enough evidence to accept
 one hypothesis or the other.
 }
 \details{
-The SPRT tests H0: θ = θ0 vs H1: θ = θ1 by following the likelihood ratio
+The SPRT tests \eqn{H_0: \theta = \theta_0} vs
+\eqn{H_1: \theta = \theta_1} by following the likelihood ratio
+\deqn{M_t = \prod_{i \le t} \frac{f_1(X_i)}{f_0(X_i)}}{M_t = f1(X_1) / f0(X_1) * ... * f1(X_t) / f0(X_t)}
 
-LR = prod(f1(x_i) / f0(x_i))
-
-where f0 and f1 are the likelihood functions under H0 and H1.
+where \eqn{f_0} and \eqn{f_1} are the likelihood functions under
+\eqn{H_0} and \eqn{H_1}, and \eqn{M_0 = 1}.
 
 Decision rules:
 \itemize{
-\item If LR >= B, reject H0 (accept H1)
-\item If LR <= A, accept H0 (reject H1)
+\item If \eqn{M_t \ge b}, reject H0 (accept H1)
+\item If \eqn{M_t \le a}, accept H0 (reject H1)
 \item Otherwise, continue sampling
 }
 
-Where A = β/(1-α) and B = (1-β)/α for Type I error α and Type II error β.
+Where
+\deqn{a = \frac{\beta}{1 - \alpha}, \quad b = \frac{1 - \beta}{\alpha}}{a = beta / (1 - alpha), b = (1 - beta) / alpha}
+for Type I error \eqn{\alpha} and Type II error \eqn{\beta}.
 
 \code{sprt()} is a shorthand. It returns the \code{\link[=sequential_test]{sequential_test()}} that watches the
 \code{\link[=product_process]{product_process()}} of the likelihood ratios, with
-\code{reject = above(log(B), log = TRUE)} and
-\code{accept = below(log(A), log = TRUE)}.
+\code{reject = above(log(b), log = TRUE)} and
+\code{accept = below(log(a), log = TRUE)}.
 
 \code{value(test)} is the likelihood ratio, and \code{value(test, log = TRUE)} the
 log-likelihood ratio.

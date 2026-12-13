@@ -282,7 +282,11 @@ the flip, and the function giving it is the *e-variable*.
 In seqan your wealth is a `product_process()`: the running product of
 one factor per flip. seqan only does the multiplying. When each factor
 is an e-variable given the flips before it, as here, the product is an
-e-process, and that is what makes rejecting at `1 / alpha` a valid test:
+e-process, and that is what makes rejecting at `1 / alpha` a valid test.
+With $F_t$ the factor for flip $t$ and $M$ your wealth,
+
+$$M_0 = 1, \qquad M_t = \prod_{i \le t} F_i, \qquad
+\tau = \min\{t : M_t \ge 1/\alpha\}.$$
 
 ``` r
 stake_40 <- function(x) ifelse(x == 1, 1.4, 0.6)
@@ -356,8 +360,8 @@ stopping_time(strict)
 ### Stopping rules and stopped processes
 
 `above()`, `below()` and `after()` are stopping rules, and `|` and `&`
-combine them: `rule1 | rule2` stops as soon as either has fired,
-`rule1 & rule2` once both have. `stopping_time()` applies a rule to a
+combine them: `tau1 | tau2` stops as soon as either has fired,
+`tau1 & tau2` once both have. `stopping_time()` applies a rule to a
 process:
 
 ``` r
@@ -392,9 +396,10 @@ value(banked)  # what you had when you first reached $20
 
     ## [1] 21.76402
 
-A stopped e-process is still an e-process, whatever the stopping time.
-That makes `stopped()` the way to end a test early: this one gives up
-after 25 flips, and so never rejects.
+`banked` is the process $M_{t \wedge \tau}$, with $M$ the wealth and
+$\tau$ the stopping time. A stopped e-process is still an e-process,
+whatever the stopping time. That makes `stopped()` the way to end a test
+early: this one gives up after 25 flips, and so never rejects.
 
 ``` r
 impatient <- sequential_test(
@@ -417,7 +422,12 @@ the e-process, and `outcomes()` returns the flips it has scored so far.
 Here the stake follows the proportion of heads so far (smoothed, so that
 it starts at zero): if heads has come up a fraction `p_hat` of the time,
 stake `2 * p_hat - 1` of your wealth on heads, or on tails when that is
-negative.
+negative. On paper, with $\hat p_{t-1}$ the proportion after $t - 1$
+flips,
+
+$$\hat p_{t-1} = \frac{1 + \sum_{i \le t-1} X_i}{2 + (t - 1)}, \qquad
+F_t = \begin{cases} 2 \hat p_{t-1} & X_t = 1 \\
+2 (1 - \hat p_{t-1}) & X_t = 0. \end{cases}$$
 
 ``` r
 plug_in <- function(ep) {
@@ -686,23 +696,23 @@ against <- function(p0) {
 ep_50 <- product_process(against(0.5))
 ep_55 <- product_process(against(0.55))
 
-reached <- above(1 / alpha)
+tau <- above(1 / alpha)
 iut <- sequential_test(
   min_process(
-    stopped(ep_50, stopping_time = reached),
-    stopped(ep_55, stopping_time = reached)
+    stopped(ep_50, stopping_time = tau),
+    stopped(ep_55, stopping_time = tau)
   ),
-  reject = reached
+  reject = tau
 )
 update(iut, new_x = flips)
 
-stopping_time(reached, ep_50)
+stopping_time(tau, ep_50)
 ```
 
     ## [1] 57
 
 ``` r
-stopping_time(reached, ep_55)
+stopping_time(tau, ep_55)
 ```
 
     ## [1] 75
@@ -736,7 +746,7 @@ each flip.
 ``` r
 flip <- observations()
 guess <- combine(
-  \(heads, n) (heads + 1) / (n + 2),
+  \(heads, t) (heads + 1) / (t + 2),
   running_sum(flip), counter(flip)
 )
 bet <- combine(\(flip, p) ifelse(flip == 1, 2 * p, 2 * (1 - p)), flip, lag(guess))

@@ -97,8 +97,9 @@ to decide a bet, it should appear lagged.
 ## One ALPHA martingale
 
 ALPHA tests whether the mean of a finite population is at most some value
-`t`, by sampling from it without replacement.[^alpha] Here the population has
-`N` values between 0 and `u`.
+$\mu$, by sampling from it without replacement.[^alpha] Here the population
+has $N$ values between 0 and $u$, and the scores drawn form a process $A$. In
+the code these are `mu` (default $\tfrac12$), `N`, `u` and `x`.
 
 [^alpha]: P. B. Stark (2023), "ALPHA: Audit that learns from previously
     hand-audited ballots", *Annals of Applied Statistics* 17(1),
@@ -106,20 +107,26 @@ ALPHA tests whether the mean of a finite population is at most some value
 
 Before each draw, three numbers are known:
 
-- `x`, about to be drawn;
-- `m`, the mean of the values *not yet drawn*, if the null were exactly true.
-  It moves with every draw: a large value drawn leaves less for the rest.
-- `eta`, a guess at the true mean of the values not yet drawn.
+- `x`, about to be drawn: $A_t$;
+- `m`, the mean of the values *not yet drawn*, if the null were exactly true:
+  $m_{t-1}$. It moves with every draw: a large value drawn leaves less for the
+  rest.
+- `eta`, a guess at the true mean of the values not yet drawn: $\eta_{t-1}$.
 
-The bet pays
+The subscript is $t - 1$ because both are worked out from the first $t - 1$
+draws. The bet pays
 
 $$
-\frac{x}{m} \cdot \frac{\eta - m}{u - m} + \frac{u - \eta}{u - m}
+F_t = \frac{A_t}{m_{t-1}} \cdot \frac{\eta_{t-1} - m_{t-1}}{u - m_{t-1}}
+  + \frac{u - \eta_{t-1}}{u - m_{t-1}}
 $$
 
-which is expected to pay 1 or less if the null is true, whatever `eta` is, and
-more than 1 if the truth is nearer `eta` than `m`. The martingale is the
-running product of these payoffs.
+which is expected to pay 1 or less if the null is true, for any `eta` between
+`m` and `u`, and
+more than 1 if the truth is nearer `eta` than `m`. The martingale $M$ is the
+running product of these payoffs:
+
+$$M_0 = 1, \qquad M_t = \prod_{i \le t} F_i.$$
 
 As processes, that looks like this:
 
@@ -129,16 +136,91 @@ knitr::include_graphics("figures/alpha-martingale.svg")
 
 ### The code
 
-First the guess `eta`. This one is the running mean of the scores, pulled
-towards a starting guess `eta0` as though `d` earlier draws had come out at
-`eta0`. Before any data it is exactly `eta0`.
+Four summaries of the scores are kept, and each is lagged, so that before
+draw $t$ they describe the first $t - 1$ draws:
+
+$$S_{t-1} = \sum_{i \le t-1} A_i, \qquad t - 1, \qquad V_{t-1}, \qquad
+m_{t-1} = \frac{N \mu - S_{t-1}}{N - (t - 1)}.$$
+
+These are the sum of the scores so far, how many there have been, their
+variance, and the mean of the values not yet drawn if the population mean
+were $\mu$.
+
+The guess `eta` is a function of those four numbers. This one is Stark's
+"shrink-trunc" estimator, as implemented in
+[SHANGRLA](https://github.com/pbstark/SHANGRLA). It takes the mean of the
+scores so far, shrinks it towards a starting guess `eta0` as though `d`
+earlier draws had come out at `eta0`, optionally shrinks that towards $u$ with
+weight $f / \sigma_{t-1}$, and then truncates the result to lie between
+$m_{t-1}$ and $u$, with a margin $e_{t-1}$ that narrows as draws accumulate:
+
+$$\sigma_{t-1} = \max\{\sqrt{V_{t-1}}, \, \text{minsd}\} \text{ for } t \ge 3,
+\text{ and } 1 \text{ otherwise}, \qquad e_{t-1} = \frac{c}{\sqrt{d + t - 1}}$$
+
+$$\hat\eta_{t-1} = \left. \left( \frac{d \, \eta_0 + S_{t-1}}{d + t - 1}
+  + \frac{f u}{\sigma_{t-1}} \right) \middle/ \left( 1 + \frac{f}{\sigma_{t-1}} \right) \right.$$
+
+$$\eta_{t-1} = \min\left\{\max\left\{\hat\eta_{t-1}, \; m_{t-1} + e_{t-1}\right\},
+\; u - e_{t-1}\right\}$$
+
+The truncation is not optional: a guess below $m_{t-1}$ would bet against the
+alternative, and the test would lose its guarantee. With the default $f = 0$
+there is no shrinkage towards $u$, and the variance plays no part.
 
 ```{r}
-shrunk_mean <- function(x, eta0, d = 100) {
-  combine(
-    \(sum, n) (d * eta0 + sum) / (d + n), running_sum(x), counter(x),
-    vectorised = TRUE
+shrink_trunc <- function(total, seen, var, m, eta0, mu = 1 / 2, u = 1,
+                         c = (eta0 - mu) / 2 - .Machine$double.eps,
+                         d = 100, f = 0, minsd = 1e-6) {
+  eps <- .Machine$double.eps
+  if (u - c < mu + c) c <- (u - c) / 2             # keep the bounds consistent
+  sd  <- ifelse(seen < 2, 1, pmax(sqrt(var), minsd))
+  eta <- ((d * eta0 + total) / (d + seen) + u * f / sd) / (1 + f / sd)  # shrink
+  tol <- c / sqrt(d + seen)                        # the margin e
+  pmin(pmax(eta, m * (1 + eps) + tol), u * (1 - eps) - tol)             # truncate
+}
+```
+
+Then the payoff of one draw, as an ordinary function of three numbers. This is
+$F_t$ above, with `x` $= A_t$, `m` $= m_{t-1}$ and `eta` $= \eta_{t-1}$, except
+that it is 1 when $m_{t-1} \ge u$ (the null is certain, so there is nothing to
+gain) and $\infty$ when $m_{t-1} < 0$ (the null is impossible), and that
+$A_t / m_{t-1}$ is taken to be 0 when $A_t = 0$, so that $m_{t-1} = 0$ does not
+give $0 / 0$:
+
+```{r}
+alpha_term <- function(x, m, eta, u = 1) {
+  term <- ifelse(x == 0, 0, x / m) * (eta - m) / (u - m) + (u - eta) / (u - m)
+  term[m >= u] <- 1    # the null is now certain: nothing to gain
+  term[m < 0] <- Inf   # the null is now impossible
+  term
+}
+```
+
+Both are plain functions of numbers. The martingale is where they meet the
+processes:
+
+```{r}
+# H0: a population of N values in [0, u] has mean at most mu.
+# `estim_mean` guesses the mean from the four lagged summaries; further
+# arguments (such as eta0) are passed on to it.
+alpha_mart <- function(x, N, mu = 1 / 2, u = 1, estim_mean = shrink_trunc,
+                       ...) {
+  total <- lag(running_sum(x))                                    # S_{t-1}
+  seen  <- lag(counter(x))                                        # t - 1
+  var   <- lag(running_variance(x))                               # V_{t-1}
+  m     <- lag(remaining_mean(x, pop_size = N, pop_mean = mu))    # m_{t-1}
+
+  eta <- combine(
+    \(total, seen, var, m) {
+      estim_mean(total, seen, var, m, mu = mu, u = u, ...)         # eta_{t-1}
+    },
+    total, seen, var, m, vectorised = TRUE
   )
+  term <- combine(
+    \(x, m, eta) alpha_term(x, m, eta, u = u),                    # F_t
+    x, m, eta, vectorised = TRUE
+  )
+  product_process(term)                                           # M_t
 }
 ```
 
@@ -146,51 +228,22 @@ shrunk_mean <- function(x, eta0, d = 100) {
 arithmetic like this does. It is there for speed and changes nothing else;
 there is more on it at the end.
 
-Then the payoff of one draw, as an ordinary function of three numbers:
-
-```{r}
-alpha_term <- function(x, m, eta, u = 1) {
-  term <- ifelse(x == 0, 0, x / m) * (eta - m) / (u - m) + (u - eta) / (u - m)
-  term[m > u] <- 1     # the null is now certain: nothing to gain
-  term[m < 0] <- Inf   # the null is now impossible
-  term
-}
-```
-
-And the martingale itself:
-
-```{r}
-# H0: a population of N values in [0, u] has mean at most t
-alpha_mart <- function(x, eta0, N, t = 1 / 2, u = 1, eps = 1e-6) {
-  m   <- lag(remaining_mean(x, pop_size = N, pop_mean = t))
-  eta <- lag(shrunk_mean(x, eta0 = eta0))
-  eta <- combine(
-    \(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m,
-    vectorised = TRUE
-  )
-
-  product_process(combine(alpha_term, x, m, eta, vectorised = TRUE))
-}
-```
-
 ### Reading the code against the diagram
 
 Each line of `alpha_mart()` is one or two boxes.
 
 | Code | Box | What it does |
 |---|---|---|
-| `x` | `x` | The scores, one per draw. `alpha_mart()` is given this process; it does not care where the scores come from. |
-| `remaining_mean(x, pop_size = N, pop_mean = t)` | `remaining_mean(x)` | If the whole population had mean `t`, the mean of the part not yet drawn: `(N * t - sum so far) / (N - n)`. |
-| `m <- lag(...)` | `m <- lag(...)` | That mean as it stood before each draw. This is the null's claim about the next draw. |
-| `running_sum(x)`, `counter(x)` | `running_sum(x)`, `counter(x)` | The sum and the number of scores so far. They start at 0. |
-| `shrunk_mean(x, eta0)` | `shrunk_mean(x)` | Combines the two into a guess at the mean. |
-| `eta <- lag(...)` | `eta <- lag(...)` | The guess as it stood before each draw. |
-| `eta <- combine(...)` | `eta <- combine(...)` | Keeps the guess strictly between `m` and `u`, where the bet makes sense. This needs both `eta` and `m`, which is why an arrow crosses from the left. |
-| `combine(alpha_term, x, m, eta, ...)` | `combine(alpha_term, ...)` | The payoff of each draw. |
-| `product_process(...)` | `product_process(...)` | The running product of the payoffs. |
+| `x` | `x` | The scores $A_t$, one per draw. `alpha_mart()` is given this process; it does not care where the scores come from. |
+| `running_sum(x)`, `counter(x)`, `running_variance(x)` | The same three boxes | The sum $S_t$, the number $t$ and the variance $V_t$ of the scores so far. |
+| `remaining_mean(x, pop_size = N, pop_mean = mu)` | `remaining_mean(x)` | If the whole population had mean $\mu$, the mean of the part not yet drawn: $m_t$. |
+| `total <- lag(...)`, `seen <- lag(...)`, `var <- lag(...)`, `m <- lag(...)` | The four `lag()` boxes | Each summary as it stood before the draw: $S_{t-1}$, $t - 1$, $V_{t-1}$ and $m_{t-1}$. $m_{t-1}$ is the null's claim about the next draw. |
+| `eta <- combine(estim_mean, ...)` | `eta <- combine(estim_mean, ...)` | The guess at the mean, from the four lagged summaries: $\eta_{t-1}$. |
+| `combine(alpha_term, ...)` | `combine(alpha_term, ...)` | The payoff of each draw, from the score, $m_{t-1}$ and $\eta_{t-1}$: $F_t$. |
+| `product_process(term)` | `product_process(...)` | The running product of the payoffs: $M_t$. |
 
-The two `lag()` calls are the two grey boxes in the middle. Everything above
-them looks at the data up to and including the current draw; everything below
+The four `lag()` calls are the row of grey boxes. Everything above them
+looks at the data up to and including the current draw; everything below
 them, except `x` itself, sees only the past.
 
 ### Trying it
@@ -222,30 +275,42 @@ par(op)
 
 ### Swapping the guess
 
-The guess is just a process, so any process will do in its place. Two more,
-to show the range:
+ALPHA is a family of tests, one for each way of guessing the mean. Any
+function of the four lagged summaries will do as `estim_mean`, provided what
+it returns lies between `m` and `u`. For a
+population of 0s and 1s, the posterior mean under a Beta($a$, $b$) prior:
 
 ```{r}
-# For a population of 0s and 1s: the posterior mean under a Beta(a, b) prior
-posterior_mean <- function(x, a, b) {
+posterior_mean <- function(total, seen, var, m, a, b, u = 1, eps = 1e-6, ...) {
+  eta <- (a + total) / (a + b + seen)
+  pmin(pmax(eta, m + eps), u * (1 - eps))
+}
+
+with_prior <- alpha_mart(
+  observations(), N = 1000, estim_mean = posterior_mean, a = 5, b = 4
+)
+update(with_prior, new_x = population[1:500])
+stopping_time(above(1 / 0.05), with_prior)
+```
+
+A guess need not be a function of those four. Any lagged process will do,
+as long as it is truncated in the same way. A mean that forgets, built with
+`running()` from the summary so far and the new value:
+
+```{r}
+# Each new score gets weight w, the past gets the rest. `m` is the lagged
+# remaining mean, as in alpha_mart().
+weighted_recent <- function(x, m, eta0, w = 0.05, u = 1, eps = 1e-6) {
+  recent <- lag(running(x, \(mean, x) (1 - w) * mean + w * x, start = eta0))
   combine(
-    \(sum, n) (a + sum) / (a + b + n), running_sum(x), counter(x),
+    \(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), recent, m,
     vectorised = TRUE
   )
 }
-
-# A mean that forgets: each new score gets weight w, the past gets the rest
-weighted_recent <- function(x, eta0, w = 0.05) {
-  running(x, \(mean, x) (1 - w) * mean + w * x, start = eta0)
-}
 ```
 
-`posterior_mean()` is another `combine()` of the sum and the count.
-`weighted_recent()` is not a function of those two, so it uses `running()`,
-which takes the summary so far and the new value and returns the new summary.
-
-To use one, change the line in `alpha_mart()` that builds `eta`, or make the
-guess an argument. Nothing else needs to know.
+To use it, build `eta` from it in `alpha_mart()` in place of the `combine()`
+of the four summaries. Nothing else needs to know.
 
 ## A plurality audit
 
@@ -264,9 +329,24 @@ ballots is above ½.[^shangrla]
     Security: FC 2020 International Workshops*, Springer,
     [doi:10.1007/978-3-030-54455-3_23](https://doi.org/10.1007/978-3-030-54455-3_23).
 
+With $w$ the reported winner and $l$ a losing candidate, the assorter is
+
+$$a_l(x) = \begin{cases} 1 & x = w \\ 0 & x = l \\ \tfrac12 & \text{otherwise,} \end{cases}$$
+
+and a ballot $X_t$ scores $A^{(l)}_t = a_l(X_t)$.
+
 So there are two nulls, "candidate 2 actually tied or beat candidate 1" and
 the same for candidate 3, each of the form "this mean is at most ½", and each
-testable with ALPHA. The audit can stop once *both* have been rejected.
+testable with ALPHA. Write $M^{(l)}$ for the ALPHA martingale of $A^{(l)}$,
+and $\tau_l$ for the first time it reaches $1/\alpha$:
+
+$$\tau_l = \min\{t : M^{(l)}_t \ge 1/\alpha\}.$$
+
+The audit can stop once *both* have been rejected. It stops when the smaller
+of the two martingales, each frozen at $\tau_l$, reaches $1/\alpha$:
+
+$$M_t = \min_l M^{(l)}_{t \wedge \tau_l}, \qquad
+\tau = \min\{t : M_t \ge 1/\alpha\}.$$
 
 ```{r, echo = FALSE, out.width = "100%", fig.alt = "How a plurality audit is built from two ALPHA martingales"}
 knitr::include_graphics("figures/plurality-audit.svg")
@@ -290,28 +370,31 @@ assorter <- function(winner, loser) {
 ballots <- observations()
 
 # One martingale for each losing candidate, stopped when it rejects
-reached <- above(1 / alpha)
+tau <- above(1 / alpha)
 pairwise <- lapply(c(2, 3), function(loser) {
   scores <- combine(assorter(winner = 1, loser = loser), ballots)
   eta0 <- (1 + reported[1] - reported[loser]) / 2   # the reported mean score
   mart <- alpha_mart(scores, eta0 = eta0, N = N)
-  stopped(mart, stopping_time = reached)
+  stopped(mart, stopping_time = tau)
 })
 
 # The audit: reject once both have rejected
-audit <- sequential_test(min_process(pairwise), reject = reached)
+audit <- sequential_test(min_process(pairwise), reject = tau)
 ```
 
 ### Reading the code against the diagram
 
+The rule `tau` is applied to each martingale, which gives $\tau_l$, and to
+their minimum, which gives $\tau$.
+
 | Code | Box | What it does |
 |---|---|---|
-| `ballots <- observations()` | `ballots <- observations()` | The ballots as drawn, by candidate number. This is the only process that holds data. |
-| `combine(assorter(1, loser), ballots)` | The two `combine(assorter(...))` boxes | Turns each ballot into a score of 0, ½ or 1. Both read the same `ballots`, so each ballot is stored once and scored twice. |
-| `alpha_mart(scores, ...)` | `alpha_mart(scores, ...)` | The whole of the first diagram, with these scores as its `x`. |
-| `stopped(mart, stopping_time = reached)` | `stopped(...)` | The martingale, frozen at the value it had when it first reached 20. |
-| `min_process(pairwise)` | `min_process(pairwise)` | The smaller of the two stopped martingales. |
-| `sequential_test(..., reject = reached)` | `sequential_test(...)` | Rejects when that minimum reaches 20. |
+| `ballots <- observations()` | `ballots <- observations()` | The ballots $X_t$ as drawn, by candidate number. This is the only process that holds data. |
+| `combine(assorter(1, loser), ballots)` | The two `combine(assorter(...))` boxes | Turns each ballot into a score $A^{(l)}_t$ of 0, ½ or 1. Both read the same `ballots`, so each ballot is stored once and scored twice. |
+| `alpha_mart(scores, ...)` | `alpha_mart(scores, ...)` | The whole of the first diagram, with these scores as its `x`: $M^{(l)}$. |
+| `stopped(mart, stopping_time = tau)` | `stopped(...)` | The martingale, frozen at the value it had when it first reached 20: $M^{(l)}_{t \wedge \tau_l}$. |
+| `min_process(pairwise)` | `min_process(pairwise)` | The smaller of the two stopped martingales: $M_t$. |
+| `sequential_test(..., reject = tau)` | `sequential_test(...)` | Rejects when that minimum reaches 20, at $\tau$. |
 
 The `lapply()` over the losing candidates is the fork in the diagram: one pass
 through its body draws one column.
@@ -401,15 +484,15 @@ inside, and takes a stream if the ballots are to be fetched from somewhere.
 plurality_audit <- function(winner, losers, reported, N, alpha = 0.05,
                             stream = NULL) {
   ballots <- observations(stream)
-  reached <- above(1 / alpha)
+  tau <- above(1 / alpha)
 
   pairwise <- lapply(losers, function(loser) {
     scores <- combine(assorter(winner, loser), ballots)
     eta0 <- (1 + reported[winner] - reported[loser]) / 2
-    stopped(alpha_mart(scores, eta0 = eta0, N = N), stopping_time = reached)
+    stopped(alpha_mart(scores, eta0 = eta0, N = N), stopping_time = tau)
   })
 
-  sequential_test(min_process(pairwise), reject = reached)
+  sequential_test(min_process(pairwise), reject = tau)
 }
 
 # Ballots arriving in a vector that grows as they are entered
@@ -467,6 +550,16 @@ cost one calculation between them. Feeding one observation at a time and
 asking for a value after each is the slow way to use these processes, because
 every value is then worked out afresh from all the data so far.
 
+**Differences from SHANGRLA.** The ALPHA here follows Stark's reference
+implementation, including its shrink-trunc estimator and its defaults. Two
+things differ. Only sampling without replacement is covered, since
+`remaining_mean()` needs a finite population. And some displayed values
+differ once the null has become certain or impossible, though the decision
+does not: here the martingale is frozen when $m_{t-1} \ge u$, and it keeps
+moving on draws of 0 when $m_{t-1} = 0$, where SHANGRLA reports 1. SHANGRLA
+also reports p-values, $\min\{1, 1 / M_t\}$, where this returns the
+martingale.
+
 **`lag()` and dplyr.** `lag()` here is a method for `stats::lag()`. dplyr has
 a `lag()` of its own that takes precedence when dplyr is attached; write
 `stats::lag()` in that case.
@@ -477,5 +570,5 @@ needs something expensive, such as a model refitted to everything seen so far,
 or when observations are scored several at a time, give
 `product_process()` a `conditional` function instead. With `x`, such a
 product can still take its input from a process, for instance the same
-assorter scores as above: `product_process(conditional = rule, x = scores)`.
+assorter scores as above: `product_process(conditional = choose, x = scores)`.
 See `?product_process`.

@@ -12,7 +12,8 @@ NULL
 #'
 #' @description
 #' A simple process that counts the number of records seen so far: the
-#' elements of a vector, or the rows of a matrix or data frame.
+#' elements of a vector, or the rows of a matrix or data frame. `B <- counter(A)`
+#' is \eqn{B_t = t}, with \eqn{B_0 = 0}.
 #'
 #' @inheritParams running_summaries
 #' @return A [process].
@@ -30,7 +31,7 @@ counter_leaf <- S7::new_class("counter",
   parent = process,
   constructor = function(stream = NULL) {
     state <- new.env(parent = emptyenv())
-    state$n <- 0L
+    state$t <- 0L
     state$values <- integer(0)
     S7::new_object(
       S7::S7_object(),
@@ -52,16 +53,16 @@ S7::method(update, counter_leaf) <- function(object, new_x = NULL, ...) {
   # Update statistics
   process@state$values <- c(
     process@state$values,
-    process@state$n + seq_len(new_len)
+    process@state$t + seq_len(new_len)
   )
-  process@state$n <- process@state$n + new_len
+  process@state$t <- process@state$t + new_len
   
   invisible(process)
 }
 
 S7::method(reset, counter_leaf) <- function(object, ...) {
   # Reset count to zero
-  object@state$n <- 0L
+  object@state$t <- 0L
   object@state$values <- integer(0)
   
   # Reset stream if attached
@@ -74,7 +75,7 @@ S7::method(reset, counter_leaf) <- function(object, ...) {
 
 S7::method(print, counter_leaf) <- function(x, ...) {
   cat("Counter\n")
-  cat("Number of observations:", x@state$n, "\n")
+  cat("Number of observations:", x@state$t, "\n")
   if (!is.null(x@stream)) {
     cat("Stream attached: Yes\n")
   } else {
@@ -86,13 +87,13 @@ S7::method(print, counter_leaf) <- function(x, ...) {
 S7::method(value, counter_leaf) <- function(process, n = 1L, ...) {
   # The count so far, which is zero before any data
   if (n == 1L) {
-    return(process@state$n)
+    return(process@state$t)
   }
   tail(process@state$values, n = n)
 }
 
 S7::method(n_obs, counter_leaf) <- function(process, ...) {
-  process@state$n
+  process@state$t
 }
 
 # Running mean, variance and remaining mean ------------------------------------
@@ -103,9 +104,13 @@ S7::method(n_obs, counter_leaf) <- function(process, ...) {
 #' Processes that track the sum, the mean and the variance of the values seen
 #' so far.
 #'
-#' - `running_sum()`: the sum of the values so far.
-#' - `running_mean()`: their mean.
-#' - `running_variance()`: their variance.
+#' - `running_sum()`: the sum of the values so far. `S <- running_sum(A)` is
+#'   \deqn{S_t = \sum_{i \le t} A_i}{S_t = A_1 + ... + A_t}
+#' - `running_mean()`: their mean. `B <- running_mean(A)` is
+#'   \deqn{B_t = \frac{1}{t} \sum_{i \le t} A_i}{B_t = (A_1 + ... + A_t) / t}
+#' - `running_variance()`: their variance. With \eqn{B} the running mean,
+#'   `V <- running_variance(A)` is
+#'   \deqn{V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2}{V_t = ((A_1 - B_t)^2 + ... + (A_t - B_t)^2) / t}
 #'
 #' Each summarises either the data it is fed, directly or from a [stream], or
 #' another [process], such as [observations()] or scores made from them with
@@ -122,7 +127,8 @@ S7::method(n_obs, counter_leaf) <- function(process, ...) {
 #' observation.
 #'
 #' Before any data the mean and the variance are `NaN`, as
-#' `mean(numeric(0))` is, and the sum is 0.
+#' `mean(numeric(0))` is, and the sum is 0: \eqn{S_0 = 0}, while \eqn{B_0}
+#' and \eqn{V_0} are undefined.
 #'
 #' Observations must be numeric and are taken one element at a time. Missing
 #' values are an error.
@@ -182,7 +188,7 @@ running_state <- function() {
 }
 
 reset_running_state <- function(state) {
-  state$n <- 0L
+  state$t <- 0L
   state$sum <- 0
   state$mean <- NaN
   state$sum_squares <- 0
@@ -218,17 +224,17 @@ advance_running <- function(process, new_x) {
     ))
   }
 
-  counts <- state$n + seq_len(k)
+  counts <- state$t + seq_len(k)
   sums <- state$sum + cumsum(new_x)
   means <- sums / counts
   previous_means <- c(state$mean, means[-k])
   growth <- (new_x - previous_means) * (new_x - means)
-  if (state$n == 0L) {
+  if (state$t == 0L) {
     growth[1L] <- 0 # A single observation has no spread
   }
   sum_squares <- state$sum_squares + cumsum(growth)
 
-  state$n <- counts[k]
+  state$t <- counts[k]
   state$sum <- sums[k]
   state$mean <- means[k]
   state$sum_squares <- sum_squares[k]
@@ -260,7 +266,7 @@ reset_running <- function(object) {
 print_running <- function(x, label) {
   cat(label, "\n", sep = "")
   cat("Current value:", format(running_value(x), digits = 4), "\n")
-  cat("Number of observations:", x@state$n, "\n")
+  cat("Number of observations:", x@state$t, "\n")
   cat("Stream attached:", if (is.null(x@stream)) "No" else "Yes", "\n")
   invisible(x)
 }
@@ -291,7 +297,7 @@ S7::method(value, running_mean_leaf) <- function(process, n = 1L, ...) {
   running_value(process, n)
 }
 
-S7::method(n_obs, running_mean_leaf) <- function(process, ...) process@state$n
+S7::method(n_obs, running_mean_leaf) <- function(process, ...) process@state$t
 
 S7::method(print, running_mean_leaf) <- function(x, ...) {
   print_running(x, "Running mean")
@@ -325,7 +331,7 @@ S7::method(value, running_variance_leaf) <- function(process, n = 1L, ...) {
   running_value(process, n)
 }
 
-S7::method(n_obs, running_variance_leaf) <- function(process, ...) process@state$n
+S7::method(n_obs, running_variance_leaf) <- function(process, ...) process@state$t
 
 S7::method(print, running_variance_leaf) <- function(x, ...) {
   print_running(x, "Running variance")
@@ -338,7 +344,9 @@ S7::method(print, running_variance_leaf) <- function(x, ...) {
 #' A process for sampling without replacement from a population of known size.
 #' Given the mean of the whole population, it tracks the mean of the part that
 #' has not been sampled yet: what is left of the population total, divided by
-#' how many members are left.
+#' how many members are left. `B <- remaining_mean(A, pop_size = N, pop_mean = mu)`
+#' is
+#' \deqn{B_t = \frac{N \mu - \sum_{i \le t} A_i}{N - t}}{B_t = (N * mu - (A_1 + ... + A_t)) / (N - t)}
 #'
 #' @details
 #' The usual use is with a *hypothesised* population mean. If the null
@@ -346,8 +354,8 @@ S7::method(print, running_variance_leaf) <- function(x, ...) {
 #' then after each draw this process gives the mean the null implies for the
 #' values still to be drawn, which is the null mean for the next observation.
 #'
-#' Before any data its value is `pop_mean`. Once the whole population has been
-#' sampled nothing is left, and the value is `NaN`. Feeding it more
+#' Before any data its value is `pop_mean`, \eqn{B_0 = \mu}. Once the whole
+#' population has been sampled nothing is left, and the value is `NaN`. Feeding it more
 #' observations than the population holds is an error.
 #'
 #' If the observations are not really draws from a population with that mean,
@@ -406,14 +414,14 @@ S7::method(update, remaining_mean_leaf) <- function(object, new_x = NULL, ...) {
   new_x <- new_data(object, new_x)
   check_observations(new_x)
   state <- object@state
-  if (state$n + length(new_x) > object@pop_size) {
+  if (state$t + length(new_x) > object@pop_size) {
     stop(
       sprintf(
         paste(
           "Cannot add %d observations: %d of the population of %d have",
           "already been sampled."
         ),
-        length(new_x), state$n, object@pop_size
+        length(new_x), state$t, object@pop_size
       ),
       call. = FALSE
     )
@@ -442,13 +450,13 @@ S7::method(value, remaining_mean_leaf) <- function(process, n = 1L, ...) {
   running_value(process, n)
 }
 
-S7::method(n_obs, remaining_mean_leaf) <- function(process, ...) process@state$n
+S7::method(n_obs, remaining_mean_leaf) <- function(process, ...) process@state$t
 
 S7::method(print, remaining_mean_leaf) <- function(x, ...) {
   cat("Mean of the unsampled part of a finite population\n")
   cat("Population: size", x@pop_size, ", mean", x@pop_mean, "\n")
   cat("Current value:", format(value(x), digits = 4), "\n")
-  cat("Number of observations:", x@state$n, "\n")
+  cat("Number of observations:", x@state$t, "\n")
   cat("Stream attached:", if (is.null(x@stream)) "No" else "Yes", "\n")
   invisible(x)
 }
@@ -559,7 +567,7 @@ remaining_mean <- function(x = NULL, pop_size, pop_mean, stream = NULL) {
     input$process,
     function(values) {
       check_numeric_path(values, "remaining_mean()")
-      n <- seq_along(values)
+      t <- seq_along(values)
       if (length(values) > pop_size) {
         stop(
           sprintf(
@@ -569,9 +577,9 @@ remaining_mean <- function(x = NULL, pop_size, pop_mean, stream = NULL) {
           call. = FALSE
         )
       }
-      remaining <- (pop_size * pop_mean - cumsum(values)) / (pop_size - n)
+      remaining <- (pop_size * pop_mean - cumsum(values)) / (pop_size - t)
       # Nothing is left once the whole population is sampled
-      remaining[n == pop_size] <- NaN
+      remaining[t == pop_size] <- NaN
       remaining
     },
     start = pop_mean,

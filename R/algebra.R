@@ -10,17 +10,23 @@ NULL
 #' to write most sequential tests as a short formula.
 #'
 #' - `observations()`: the data themselves, as a process. Its value after
-#'   each observation is that observation.
+#'   each observation is that observation, \eqn{X_t}.
 #' - [`lag()`][lag.process]: a process as it stood *before* each observation.
 #'   Its first value is the starting value of the process it is given, and
-#'   from then on it is one observation behind.
+#'   from then on it is one observation behind. `B <- lag(A)` is
+#'   \deqn{B_t = A_{t-1}}{B_t = A_(t-1)}
 #' - `combine()`: a function of the values of several processes at the same
-#'   moment, observation by observation.
+#'   moment, observation by observation. `C <- combine(f, A, B)` is
+#'   \deqn{C_t = f(A_t, B_t)}
 #' - `running()`: a running summary you define, by saying how the summary
-#'   changes with each new value.
+#'   changes with each new value. `B <- running(A, f, start = b)` is
+#'   \deqn{B_0 = b, \quad B_t = f(B_{t-1}, A_t)}{B_0 = b, B_t = f(B_(t-1), A_t)}
 #' - `min_process()` and `mean_process()`: the minimum, or a mean with fixed
 #'   weights, of several processes after each observation. They are
 #'   `combine()` for the two cases that matter most for tests.
+#'   `C <- min_process(A, B)` and `C <- mean_process(A, B, weights = w)` are
+#'   \deqn{C_t = \min\{A_t, B_t\}}{C_t = min(A_t, B_t)}
+#'   \deqn{C_t = w_1 A_t + w_2 B_t}{C_t = w_1 * A_t + w_2 * B_t}
 #'
 #' @details
 #' A process built this way keeps no data of its own. Its values are worked
@@ -66,10 +72,10 @@ NULL
 #' e-processes, each frozen when it first reaches `1 / alpha`:
 #'
 #' ```
-#' reached <- above(1 / alpha)
+#' tau <- above(1 / alpha)
 #' min_process(
-#'   stopped(ep1, stopping_time = reached),
-#'   stopped(ep2, stopping_time = reached)
+#'   stopped(ep1, stopping_time = tau),
+#'   stopped(ep2, stopping_time = tau)
 #' )
 #' ```
 #'
@@ -141,17 +147,17 @@ NULL
 #' ep_b <- product_process(against(0.55))
 #'
 #' # Intersection-union test: reject "p is 0.5 or 0.55" at level 0.05
-#' reached <- above(1 / 0.05)
+#' tau <- above(1 / 0.05)
 #' both <- min_process(
-#'   stopped(ep_a, stopping_time = reached),
-#'   stopped(ep_b, stopping_time = reached)
+#'   stopped(ep_a, stopping_time = tau),
+#'   stopped(ep_b, stopping_time = tau)
 #' )
-#' iut <- sequential_test(both, reject = reached)
+#' iut <- sequential_test(both, reject = tau)
 #'
 #' set.seed(1)
 #' update(iut, new_x = rbinom(300, 1, 0.7))
-#' stopping_time(reached, ep_a)
-#' stopping_time(reached, ep_b)
+#' stopping_time(tau, ep_a)
+#' stopping_time(tau, ep_b)
 #' stopping_time(iut)  # once both have been reached
 #'
 #' # Averaging two bets against the single null p = 0.5
@@ -355,13 +361,13 @@ combine <- function(f, ..., vectorised = FALSE) {
 
   compute <- if (vectorised) {
     function(paths) {
-      n <- n_records(paths[[1L]])
+      t <- n_records(paths[[1L]])
       values <- do.call(f, paths)
-      if (length(values) != n) {
+      if (length(values) != t) {
         stop(
           sprintf(
             "`f` returned %d values for %d observations.",
-            length(values), n
+            length(values), t
           ),
           "\nWith `vectorised = TRUE` it must return one value per ",
           "observation.",
@@ -372,9 +378,9 @@ combine <- function(f, ..., vectorised = FALSE) {
     }
   } else {
     function(paths) {
-      n <- n_records(paths[[1L]])
+      t <- n_records(paths[[1L]])
       values <- if (any(vapply(paths, is_tabular, logical(1)))) {
-        lapply(seq_len(n), function(i) {
+        lapply(seq_len(t), function(i) {
           do.call(f, lapply(paths, take_records, i))
         })
       } else {
@@ -384,7 +390,7 @@ combine <- function(f, ..., vectorised = FALSE) {
         stop("`f` must return a single value at each observation.",
              call. = FALSE)
       }
-      if (n == 0L) numeric(0) else unlist(values)
+      if (t == 0L) numeric(0) else unlist(values)
     }
   }
 
@@ -405,7 +411,10 @@ combine <- function(f, ..., vectorised = FALSE) {
 #' `lag(x)` is the process `x` one observation behind: its value after each
 #' observation is the value `x` had before it. Its first value is the starting
 #' value of `x`. With `k`, it is `k` observations behind, as
-#' `lag(x, k = 2)`.
+#' `lag(x, k = 2)`. In the notation of `vignette("notation")`, `B <- lag(A, k)`
+#' is
+#' \deqn{B_t = A_{t-k}}{B_t = A_(t-k)}
+#' where \eqn{A_{t-k}} is the starting value \eqn{A_0} while \eqn{t \le k}.
 #'
 #' This is what makes a quantity usable in a test. A bet on the next
 #' observation may depend on anything seen before it, but not on the
@@ -445,11 +454,11 @@ S7::method(lag, process) <- function(x, k = 1L, ...) {
   compute <- function(paths) {
     values <- paths[[1L]]
     check_vector_path(values, "lag()")
-    n <- length(values)
-    if (n == 0L) {
+    t <- length(values)
+    if (t == 0L) {
       return(values)
     }
-    c(rep(initial(x), min(k, n)), values[seq_len(max(n - k, 0L))])
+    c(rep(initial(x), min(k, t)), values[seq_len(max(t - k, 0L))])
   }
   derive(
     list(x), compute,

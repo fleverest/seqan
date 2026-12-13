@@ -25,9 +25,13 @@ giving it as \code{x}.}
 Processes that track the sum, the mean and the variance of the values seen
 so far.
 \itemize{
-\item \code{running_sum()}: the sum of the values so far.
-\item \code{running_mean()}: their mean.
-\item \code{running_variance()}: their variance.
+\item \code{running_sum()}: the sum of the values so far. \code{S <- running_sum(A)} is
+\deqn{S_t = \sum_{i \le t} A_i}{S_t = A_1 + ... + A_t}
+\item \code{running_mean()}: their mean. \code{B <- running_mean(A)} is
+\deqn{B_t = \frac{1}{t} \sum_{i \le t} A_i}{B_t = (A_1 + ... + A_t) / t}
+\item \code{running_variance()}: their variance. With \eqn{B} the running mean,
+\code{V <- running_variance(A)} is
+\deqn{V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2}{V_t = ((A_1 - B_t)^2 + ... + (A_t - B_t)^2) / t}
 }
 
 Each summarises either the data it is fed, directly or from a \link{stream}, or
@@ -45,7 +49,8 @@ observations \code{n}. This differs from \code{\link[stats:var]{stats::var()}}, 
 observation.
 
 Before any data the mean and the variance are \code{NaN}, as
-\code{mean(numeric(0))} is, and the sum is 0.
+\code{mean(numeric(0))} is, and the sum is 0: \eqn{S_0 = 0}, while \eqn{B_0}
+and \eqn{V_0} are undefined.
 
 Observations must be numeric and are taken one element at a time. Missing
 values are an error.

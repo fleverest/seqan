@@ -25,6 +25,8 @@ Marks a factor of a \code{\link[=product_process]{product_process()}} as applyin
 at once: it takes a batch of \code{size} observations and returns a single value
 for all of them, such as an e-value.
 The process holds observations back until a batch is complete.
+For batch \eqn{k} of a product, \code{batch(e, size = s)} gives the factor
+\eqn{E_k} and the size \eqn{s_k}; see \code{\link[=product_process]{product_process()}}.
 }
 \examples{
 # An e-variable for ten coin flips at a time: the likelihood ratio of the

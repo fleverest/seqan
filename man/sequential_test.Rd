@@ -40,8 +40,11 @@ What the test guarantees depends on the process and the rules, and seqan
 cannot check it. The standard cases are:
 \itemize{
 \item \strong{An e-process, rejecting at \code{1 / alpha}.} If \code{process} is an e-process
-under the null (see \code{\link[=product_process]{product_process()}}), \code{reject = above(1 / alpha)} has
-Type I error at most \code{alpha}, by Ville's inequality.
+\eqn{M} under the null (see \code{\link[=product_process]{product_process()}}), \code{reject = above(1 / alpha)}
+rejects at
+\deqn{\tau = \min\{t \ge 1 : M_t \ge 1/\alpha\}}{tau = the first t >= 1 with M_t >= 1/alpha}
+and has Type I error at most \code{alpha}, by Ville's inequality:
+\deqn{P_{H_0}(\tau < \infty) \le \alpha}{P_H0(tau < Inf) <= alpha}
 \item \strong{Wald's SPRT.} A likelihood-ratio process with both a \code{reject} and an
 \code{accept} rule; see \code{\link[=sprt]{sprt()}}.
 }
