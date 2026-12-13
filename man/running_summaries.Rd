@@ -5,9 +5,15 @@
 \alias{running_sum}
 \alias{running_mean}
 \alias{running_variance}
-\title{Running sum, mean and variance}
+\alias{running_max}
+\alias{running_min}
+\title{Running sum, mean, variance, maximum and minimum}
 \usage{
 running_sum(x = NULL, stream = NULL)
+
+running_max(x = NULL, stream = NULL)
+
+running_min(x = NULL, stream = NULL)
 
 running_mean(x = NULL, stream = NULL)
 
@@ -22,8 +28,8 @@ running_variance(x = NULL, stream = NULL)
 giving it as \code{x}.}
 }
 \description{
-Processes that track the sum, the mean and the variance of the values seen
-so far.
+Processes that track the sum, the mean, the variance, the largest and the
+smallest of the values seen so far.
 \itemize{
 \item \code{running_sum()}: the sum of the values so far. \code{S <- running_sum(A)} is
 \deqn{S_t = \sum_{i \le t} A_i}{S_t = A_1 + ... + A_t}
@@ -32,6 +38,9 @@ so far.
 \item \code{running_variance()}: their variance. With \eqn{B} the running mean,
 \code{V <- running_variance(A)} is
 \deqn{V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2}{V_t = ((A_1 - B_t)^2 + ... + (A_t - B_t)^2) / t}
+\item \code{running_max()} and \code{running_min()}: the largest and the smallest.
+\code{B <- running_max(A)} is
+\deqn{B_t = \max_{i \le t} A_i}{B_t = max(A_1, ..., A_t)}
 }
 
 Each summarises either the data it is fed, directly or from a \link{stream}, or
@@ -50,7 +59,8 @@ observation.
 
 Before any data the mean and the variance are \code{NaN}, as
 \code{mean(numeric(0))} is, and the sum is 0: \eqn{S_0 = 0}, while \eqn{B_0}
-and \eqn{V_0} are undefined.
+and \eqn{V_0} are undefined. The maximum and the minimum are then \code{-Inf}
+and \code{Inf}, as \code{max(numeric(0))} and \code{min(numeric(0))} are.
 
 Observations must be numeric and are taken one element at a time. Missing
 values are an error.

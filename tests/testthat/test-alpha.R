@@ -32,29 +32,16 @@ test_that("alpha_mart() reproduces SHANGRLA's p-values", {
   }
 })
 
-test_that("p_value() is one over the running maximum, capped at 1", {
-  ep <- product_process(function(x) x)
-  p <- p_value(ep)
-  expect_identical(value(p), 1)
-  update(ep, new_x = c(0.5, 4, 0.5, 10, 0.1))
-  expect_equal(value(ep, Inf), c(0.5, 2, 1, 10, 1))
-  expect_equal(value(p, Inf), c(1, 0.5, 0.5, 0.1, 0.1))
-  expect_identical(
-    stopping_time(below(0.1), p), stopping_time(above(10), ep)
-  )
-  expect_error(p_value(1), "must be a process")
-})
-
-test_that("p_value() of ALPHA matches SHANGRLA's overall p-value", {
+test_that("one over the running maximum of ALPHA is SHANGRLA's p-value", {
   reference <- shangrla[shangrla$case == "binary", ]
   mart <- do.call(alpha_mart, shangrla_cases$binary)
-  p <- p_value(mart)
+  p <- 1 / running_max(mart)
   for (chunk in split(reference$x, rep(1:8, each = 50))) {
     update(mart, new_x = chunk)
   }
-  # Their overall p-value is the smallest of the history
-  expect_equal(value(p), min(reference$p), tolerance = 1e-9)
-  expect_equal(value(p, Inf), cummin(reference$p), tolerance = 1e-9)
+  # Their overall p-value is the smallest of the history, and at most 1
+  expect_equal(pmin(1, value(p)), min(reference$p), tolerance = 1e-9)
+  expect_equal(pmin(1, value(p, Inf)), cummin(reference$p), tolerance = 1e-9)
 })
 
 test_that("shrink_trunc() shrinks towards eta0, then truncates", {

@@ -58,6 +58,7 @@ says how much data went in, not when the value is used.
 | `S <- running_sum(A)` | $S_t = \sum_{i \le t} A_i$ |
 | `B <- running_mean(A)` | $B_t = \frac{1}{t} \sum_{i \le t} A_i$ |
 | `V <- running_variance(A)` | $V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2$, with $B$ the running mean |
+| `B <- running_max(A)`, `B <- running_min(A)` | $B_t = \max_{i \le t} A_i$, $B_t = \min_{i \le t} A_i$ |
 | `B <- remaining_mean(A, pop_size = N, pop_mean = mu)` | $B_t = \dfrac{N \mu - \sum_{i \le t} A_i}{N - t}$ |
 | `B <- product_process(A)` | $B_0 = 1, \quad B_t = \prod_{i \le t} A_i$ |
 | `B <- batched(A, e, size = s)` | $B_t = E_k$ when $t = n_k = ks$, and $1$ otherwise; see [Batches](#batches) |

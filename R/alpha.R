@@ -38,7 +38,9 @@ NULL
 #'
 #' This follows the reference implementation in SHANGRLA
 #' (<https://github.com/pbstark/SHANGRLA>), against which it is tested. Where
-#' SHANGRLA reports p-values, use [p_value()] on the result.
+#' SHANGRLA reports p-values, take one over the largest value so far:
+#' `1 / running_max(mart)`, which is at most 1 from the first draw at which
+#' the martingale has been at least 1.
 #'
 #' @param x The [process] of sampled values, such as [observations()] or a
 #'   [combine()] of it. By default the data themselves.
@@ -183,43 +185,4 @@ shrink_trunc <- function(total, seen, var, m,
   eta <- ((d * eta0 + total) / (d + seen) + u * f / sd) / (1 + f / sd)
   tol <- c / sqrt(d + seen)
   pmin(pmax(eta, m * (1 + eps) + tol), u * (1 - eps) - tol)
-}
-
-#' An anytime-valid p-value from an e-process
-#'
-#' @description
-#' The process \eqn{P} of p-values of an e-process \eqn{M}: one over the
-#' largest value \eqn{M} has taken so far, and at most 1.
-#' \deqn{P_t = \min\left\{1, \frac{1}{\max_{i \le t} M_i}\right\}}{P_t = min(1, 1 / max(M_1, ..., M_t))}
-#'
-#' When \eqn{M} is an e-process under the null hypothesis, \eqn{P_t} is a
-#' valid p-value at every \eqn{t} at once: the chance that it ever falls to
-#' `alpha` or below is at most `alpha`. Rejecting when it does is the same
-#' test as rejecting when \eqn{M} reaches `1 / alpha`.
-#'
-#' @details
-#' seqan only does the arithmetic: whether these are p-values depends on
-#' whether `process` is an e-process. Before any data the p-value is 1.
-#'
-#' @param process A [process], such as a [product_process()].
-#' @return A [process].
-#'
-#' @examples
-#' lr <- function(x) ifelse(x == 1, 0.7, 0.3) / 0.5
-#' ep <- product_process(lr)
-#' p <- p_value(ep)
-#'
-#' set.seed(1)
-#' update(ep, new_x = rbinom(40, 1, 0.7))
-#' round(value(p, Inf), 3)
-#' stopping_time(below(0.05), p)
-#' stopping_time(above(1 / 0.05), ep)
-#'
-#' @export
-p_value <- function(process) {
-  check_process(process)
-  peak <- running(process, function(peak, m) max(peak, m), start = 0)
-  p <- combine(function(peak) pmin(1, 1 / peak), peak, vectorised = TRUE)
-  p@description <- paste0("p-value of (", process@description, ")")
-  p
 }

@@ -242,3 +242,44 @@ test_that("remaining_mean checks its arguments and data", {
     "numeric"
   )
 })
+
+test_that("running_max() and running_min() track the extremes so far", {
+  x <- observations()
+  highest <- running_max(x)
+  lowest <- running_min(x)
+  expect_identical(value(highest), -Inf)
+  expect_identical(value(lowest), Inf)
+
+  data <- c(3, 1, 4, 1, 5, 9, 2, 6)
+  update(x, new_x = data[1:3])
+  update(x, new_x = data[4:8])
+  expect_equal(value(highest, Inf), cummax(data))
+  expect_equal(value(lowest, Inf), cummin(data))
+
+  # Fed directly, and one at a time
+  direct <- running_max()
+  for (value in data) update(direct, new_x = value)
+  expect_equal(value(direct, Inf), cummax(data))
+
+  reset(x)
+  expect_identical(value(highest), -Inf)
+  expect_error(
+    {
+      labels <- running_max(observations())
+      update(labels, new_x = c("a", "b"))
+      value(labels)
+    },
+    "numbers"
+  )
+})
+
+test_that("one over the running maximum of a product is its p-value", {
+  ep <- product_process(function(x) x)
+  p <- 1 / running_max(ep)
+  update(ep, new_x = c(0.5, 4, 0.5, 10, 0.1))
+  expect_equal(value(ep, Inf), c(0.5, 2, 1, 10, 1))
+  expect_equal(value(p, Inf), c(2, 0.5, 0.5, 0.1, 0.1))
+  expect_identical(
+    stopping_time(below(0.1), p), stopping_time(above(10), ep)
+  )
+})

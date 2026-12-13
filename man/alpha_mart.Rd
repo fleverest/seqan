@@ -69,7 +69,9 @@ values lie in \eqn{[0, u]}.
 
 This follows the reference implementation in SHANGRLA
 (\url{https://github.com/pbstark/SHANGRLA}), against which it is tested. Where
-SHANGRLA reports p-values, use \code{\link[=p_value]{p_value()}} on the result.
+SHANGRLA reports p-values, take one over the largest value so far:
+\code{1 / running_max(mart)}, which is at most 1 from the first draw at which
+the martingale has been at least 1.
 }
 \examples{
 # A population of 1,000 values with mean 0.56. H0: its mean is at most 1/2.

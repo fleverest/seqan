@@ -40,7 +40,6 @@ reference:
   - sequential_test
   - decision
   - is_stopped
-  - p_value
 - title: Ready-made tests
   contents:
   - alpha_mart
