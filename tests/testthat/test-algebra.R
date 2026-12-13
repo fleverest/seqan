@@ -205,8 +205,6 @@ test_that("product_process takes its factors from a process", {
   expect_equal(value(bets, Inf), cumprod(c(1.4, 1.4, 0.6, 1.4)))
   expect_equal(value(bets, log = TRUE), sum(log(c(1.4, 1.4, 0.6, 1.4))))
   expect_equal(n_obs(bets), 4)
-  expect_equal(n_pending(bets), 0)
-  expect_null(outcomes(bets))
 
   # The same thing as a product process given the function directly
   plain <- product_process(function(x) ifelse(x == 1, 1.4, 0.6))

@@ -43,8 +43,8 @@ test_that("one unlagged input is enough to lose predictability", {
   expect_false(predictable(product_process(bet)))
   expect_false(predictable(min_process(guess, running_mean(x))))
   expect_false(predictable(stopped(product_process(bet), stopping_time = above(20))))
-  # A product scoring a predictable process with a function is not shown to be
-  expect_false(predictable(product_process(\(x) x, x = guess)))
+  # Scoring a predictable process with a function is not shown to be
+  expect_false(predictable(product_process(batched(guess, \(x) x))))
 })
 
 test_that("the estimator of an ALPHA martingale is predictable", {

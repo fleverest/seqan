@@ -59,6 +59,7 @@ says how much data went in, not when the value is used.
 | `V <- running_variance(A)` | $V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2$, with $B$ the running mean |
 | `B <- remaining_mean(A, pop_size = N, pop_mean = mu)` | $B_t = \dfrac{N \mu - \sum_{i \le t} A_i}{N - t}$ |
 | `B <- product_process(A)` | $B_0 = 1, \quad B_t = \prod_{i \le t} A_i$ |
+| `B <- batched(A, e, size = s)` | $B_t = E_k$ when $t = n_k = ks$, and $1$ otherwise; see [Batches](#batches) |
 | `B <- stopped(A, stopping_time = tau)` | $B_t = A_{t \wedge \tau}$ |
 | `C <- min_process(A, B)` | $C_t = \min\{A_t, B_t\}$ |
 | `C <- mean_process(A, B, weights = w)` | $C_t = w_1 A_t + w_2 B_t$ |
@@ -73,9 +74,9 @@ A few notes on the table.
   mathematics is the same; `f` is simply handed all the values at once.
 - `remaining_mean()` is the mean of what is left of a population of $N$ values
   with mean $\mu$, once $A_1, \dots, A_t$ have been removed from it.
-- `product_process(f)` with a function `f` is the product of $f(X_i)$, the
-  factor applied to the data directly. It is the same process as
-  `product_process(combine(f, X))`.
+- `product_process(f)` with a function `f` is a shorthand for the product of
+  $f(X_i)$, the factor applied to the data directly. It is the same process
+  as `product_process(combine(f, X))`.
 
 Each row can be checked by typing it in:
 
@@ -97,7 +98,7 @@ natural one, and some have none:
 
 | Process | $A_0$ |
 |:--------|:------|
-| `product_process()`, `min_process()`, `mean_process()` | $1$ |
+| `product_process()`, `batched()`, `min_process()`, `mean_process()` | $1$ |
 | `counter()`, `running_sum()` | $0$ |
 | `remaining_mean()` | $\mu$, the population mean |
 | `running(A, f, start = b)` | $b$ |
@@ -118,7 +119,7 @@ no part.
 x <- observations()
 value(running_sum(x))
 value(running_mean(x))
-value(product_process(\(x) x, x = x))
+value(product_process(combine(\(x) x, x)))
 ```
 
 ## Predictable means lagged
@@ -174,12 +175,30 @@ needs one more index, $k$, counting batches.
 - $n_k = s_1 + \dots + s_k$ is the observation that **completes** batch $k$,
   with $n_0 = 0$.
 - $E_k$ is the **factor** of batch $k$, computed from its observations
-  $X_{n_{k-1}+1}, \dots, X_{n_k}$.
+  $A_{n_{k-1}+1}, \dots, A_{n_k}$.
 
-The product moves only when a batch completes, and stays where it is in
-between:
+`B <- batched(A, ...)` is the process that is the factor of a batch at the
+observation that completes it, and 1 everywhere else:
 
-$$M_t = \prod_{k \,:\, n_k \le t} E_k$$
+$$B_t = \begin{cases} E_k & \text{if } t = n_k \text{ for some } k \\
+1 & \text{otherwise} \end{cases}$$
+
+With batches of ten, for instance:
+
+| $t$   | 1–9 | 10    | 11–19 | 20    | 21–25 |
+|:------|:---:|:-----:|:-----:|:-----:|:-----:|
+| $B_t$ | 1   | $E_1$ | 1     | $E_2$ | 1     |
+
+Multiplying by 1 changes nothing, so the running product
+`M <- product_process(B)` stands still while a batch fills and moves when it
+completes:
+
+$$M_t = \prod_{i \le t} B_i = \prod_{k \,:\, n_k \le t} E_k$$
+
+All the work of batching happens inside `batched()`. It holds observations
+back until their batch is full, scores the batch, and puts the result at the
+observation that completed it. `product_process()` only multiplies what it is
+given.
 
 ### Batches of a fixed size
 
@@ -195,32 +214,35 @@ e <- function(x) {                              # x holds one batch of ten flips
   h <- sum(x)                                   # H_k
   0.7^h * 0.3^(10 - h) / 0.5^10                 # E_k
 }
-m <- product_process(batch(e, size = 10))       # s_k = 10
+x <- observations()                             # X_t
+b <- batched(x, e, size = 10)                   # B_t, with s_k = 10
+m <- product_process(b)                         # M_t
 ```
 
-`batch(e, size = 10)` is the pair $(E, s)$: a function of a whole batch, and
-how many observations that batch holds. Feed it 25 flips:
+Feed it 25 flips:
 
 ```{r}
 set.seed(1)
 flips <- rbinom(25, 1, 0.7)
 update(m, new_x = flips)
 
-batches(m)[c("size", "n", "factor", "value")]
-n_pending(m)
+round(value(b, Inf), 3)                         # B_1, ..., B_25
+round(value(m, Inf), 3)                         # M_1, ..., M_25
 ```
 
-Each row of `batches(m)` is one $k$: its columns are $s_k$, $n_k$, $E_k$ and
-$M_{n_k}$. Two batches are complete ($n_2 = 20$), and `n_pending(m)` is
-$t - n_2 = 5$: flips 21 to 25 belong to a third batch that has not been
-scored. The path shows the product standing still between completions:
+This is the table above with numbers in it: $B_t$ is 1 except at $t = 10$
+and $t = 20$, where it is $E_1$ and $E_2$. So $M_t = 1$ for $t < 10$,
+$M_t = E_1$ for $10 \le t < 20$, and $M_t = E_1 E_2$ from $t = 20$.
 
 ```{r}
-round(value(m, Inf), 3)
+batches(b)[c("size", "n", "factor", "value")]
+n_pending(b)
 ```
 
-$M_t = 1$ for $t < 10$, $M_t = E_1$ for $10 \le t < 20$, and $M_t = E_1 E_2$
-from $t = 20$.
+Each row of `batches(b)` is one $k$: its columns are $s_k$, $n_k$, $E_k$ and
+$M_{n_k}$. Two batches are complete ($n_2 = 20$), and `n_pending(b)` is
+$t - n_2 = 5$: flips 21 to 25 belong to a third batch that has not been
+scored.
 
 ### Batches chosen as you go
 
@@ -244,14 +266,14 @@ As an example, keep testing $H_0 : p = \tfrac12$, but now:
   $$E_k = \frac{\hat p_k^{\,H_k} \, (1 - \hat p_k)^{\,s_k - H_k}}{0.5^{\,s_k}}$$
 
 In code this is a `conditional` function. It is called once per batch, just
-before the batch begins, and is handed the process so that it can read the
-past from it:
+before the batch begins, and is handed the batched process so that it can
+read the past from it:
 
 ```{r}
-choose <- function(m) {
-  past  <- outcomes(m)                                # X_1, ..., X_{n_{k-1}}
+choose <- function(b) {
+  past  <- outcomes(b)                                # X_1, ..., X_{n_{k-1}}
   p_hat <- (1 + sum(past)) / (2 + length(past))       # p-hat_k
-  size  <- if (value(m) < 4) 20 else 5                # s_k, from M_{n_{k-1}}
+  size  <- if (evidence(b) < 4) 20 else 5             # s_k, from M_{n_{k-1}}
   batch(
     function(x) {                                     # x holds batch k
       h <- sum(x)                                     # H_k
@@ -260,15 +282,17 @@ choose <- function(m) {
     size = size
   )
 }
-m <- product_process(conditional = choose)
+x <- observations()
+b <- batched(x, conditional = choose)                  # B_t
+m <- product_process(b)                               # M_t
 ```
 
 | Mathematics | Code, inside `choose` |
 |:------------|:--------------------|
-| $X_1, \dots, X_{n_{k-1}}$, the observations scored so far | `outcomes(m)` |
-| $n_{k-1}$ | `length(outcomes(m))` |
-| $M_{n_{k-1}}$, the product so far | `value(m)` |
-| $s_{k-1}$, $E_{k-1}$ | `last_batch(m)$size`, `last_batch(m)$factor` |
+| $X_1, \dots, X_{n_{k-1}}$, the observations scored so far | `outcomes(b)` |
+| $n_{k-1}$ | `length(outcomes(b))` |
+| $M_{n_{k-1}}$, the product so far | `evidence(b)` |
+| $s_{k-1}$, $E_{k-1}$ | `last_batch(b)$size`, `last_batch(b)$factor` |
 | $(E_k, s_k)$, the choice for batch $k$ | the `batch(...)` returned |
 
 Outside that function, the same objects describe where the process stands after
@@ -276,20 +300,20 @@ $t$ observations, of which $K$ batches are complete:
 
 | Mathematics | Code |
 |:------------|:-----|
-| $s_k, n_k, E_k, M_{n_k}$ for $k = 1, \dots, K$ | the rows of `batches(m)` |
-| $t - n_K$, observations waiting for batch $K + 1$ | `n_pending(m)` |
-| $s_{K+1}$, how many observations the next factor needs | `next_batch(m)$size` |
+| $s_k, n_k, E_k, M_{n_k}$ for $k = 1, \dots, K$ | the rows of `batches(b)` |
+| $t - n_K$, observations waiting for batch $K + 1$ | `n_pending(b)` |
+| $s_{K+1}$, how many observations the next factor needs | `next_batch(b)$size` |
 
 Observations still waiting for their batch are never shown to it:
-`outcomes(m)` stops at $n_{k-1}$. This is what makes $s_k$ and $E_k$ depend
+`outcomes(b)` stops at $n_{k-1}$. This is what makes $s_k$ and $E_k$ depend
 on the past alone.
 
 ```{r}
 set.seed(2)
 flips <- rbinom(78, 1, 0.7)
 update(m, new_x = flips)
-batches(m)[c("size", "n", "factor", "value")]
-n_pending(m)
+batches(b)[c("size", "n", "factor", "value")]
+n_pending(b)
 ```
 
 The first batch has factor exactly 1: before any flips $\hat p_1 = \tfrac12$,
@@ -323,7 +347,7 @@ line), narrow once it is above. The last three flips are still waiting, so
 the path ends flat.
 
 ```{r batch-path, fig.width = 7, fig.height = 3.6, fig.alt = "Step plot of the product against the number of flips, changing only where batches complete"}
-done <- batches(m)
+done <- batches(b)
 plot(
   0:n_obs(m), c(1, value(m, Inf)), type = "s",
   xlab = "Observations, t", ylab = expression(M[t]), las = 1
@@ -339,15 +363,19 @@ axis(
 
 ### Batches of another process
 
-With `x`, the batches are taken from the values of a process $A$ in place of
-the data, and nothing else changes: read $A$ for $X$ in every formula of this
-section.
-
-$$M_t = \prod_{k \,:\, n_k \le t} E_k\!\left(A_{n_{k-1}+1}, \dots, A_{n_k}\right)$$
+The examples above score the data themselves, `batched(x, ...)` with
+`x <- observations()`. Any process $A$ can be scored in its place, and
+nothing else changes: read $A$ for $X$ in every formula of this section.
 
 ```{r, eval = FALSE}
-M <- product_process(conditional = choose, x = A)
+A <- combine(f, x)                       # A_t = f(X_t), a recoding of the data
+B <- batched(A, conditional = choose)    # B_t, from batches of A
+M <- product_process(B)                  # M_t
 ```
+
+`value(B)` is the latest factor $B_t$, like the value of any process. The
+product of the factors so far is `evidence(B)`, which is the same number as
+`value(M)`.
 
 ## Stopping times
 

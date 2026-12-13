@@ -277,9 +277,10 @@ decision(impatient)
 
 Staking 40% is a good bet if the coin lands heads 70% of the time, which you
 would not normally know. Instead you can learn the stake as you go, using only
-the flips already seen. With `conditional`, the e-variable for each flip is
-chosen from the flips before it: `conditional` is given the e-process, and
-`outcomes()` returns the flips it has scored so far.
+the flips already seen. `batched()` makes a process of factors by scoring
+the observations, and with `conditional` the e-variable for each flip is
+chosen from the flips before it: `conditional` is given the batched process,
+and `outcomes()` returns the flips it has scored so far.
 
 Here the stake follows the proportion of heads so far (smoothed, so that it
 starts at zero): if heads has come up a fraction `p_hat` of the time, stake
@@ -291,14 +292,14 @@ F_t = \begin{cases} 2 \hat p_{t-1} & X_t = 1 \\
 2 (1 - \hat p_{t-1}) & X_t = 0. \end{cases}$$
 
 ```{r}
-plug_in <- function(ep) {
-  past <- outcomes(ep)
+plug_in <- function(b) {
+  past <- outcomes(b)
   p_hat <- (sum(past) + 1) / (length(past) + 2)
   function(x) ifelse(x == 1, 2 * p_hat, 2 * (1 - p_hat))
 }
 
 learned <- sequential_test(
-  product_process(conditional = plug_in),
+  product_process(batched(observations(), conditional = plug_in)),
   reject = above(1 / alpha)
 )
 update(learned, new_x = flips)
@@ -340,7 +341,9 @@ plug-in bettor pays a price for learning it, but would win against any bias,
 in either direction:
 
 ```{r}
-tails_heavy <- product_process(conditional = plug_in)
+tails_heavy <- product_process(
+  batched(observations(), conditional = plug_in)
+)
 update(tails_heavy, new_x = 1 - flips)
 stopping_time(above(1 / alpha), tails_heavy)
 
@@ -352,17 +355,17 @@ value(unlucky)
 
 ### When the null changes as you sample
 
-`conditional` is not only for learning how to bet. It also handles data that
-are not independent, where what the null says about the next record depends on
-the records so far.
+A `conditional` function is not only for learning how to bet. It also handles
+data that are not independent, where what the null says about the next record
+depends on the records so far.
 
 An urn holds 100 balls. The null says exactly 50 are red; you suspect 60 are.
 Balls are drawn without replacement, so each draw changes the chance that the
 next one is red, under both hypotheses.
 
 ```{r}
-urn <- function(ep, n_balls = 100, red_null = 50, red_alt = 60) {
-  past <- outcomes(ep)
+urn <- function(b, n_balls = 100, red_null = 50, red_alt = 60) {
+  past <- outcomes(b)
   # Chance the next ball is red, if the urn started with `red` red balls
   p_red <- function(red) {
     min(max(red - sum(past), 0) / (n_balls - length(past)), 1)
@@ -374,7 +377,7 @@ urn <- function(ep, n_balls = 100, red_null = 50, red_alt = 60) {
 
 draws <- sample(rep(c(1, 0), c(60, 40)))  # the urn really has 60 red balls
 
-ep <- product_process(conditional = urn)
+ep <- product_process(batched(observations(), conditional = urn))
 update(ep, new_x = draws)
 
 ep
@@ -387,42 +390,47 @@ null, which settles the matter.
 ### Scoring observations in batches
 
 Some e-variables give a single e-value for a whole batch of observations.
-Wrap one in `batch()` to say how many observations it needs, and the e-process
-will hold observations back until the batch is complete.
+Give one to `batched()` with the number of observations it needs. The result
+is a process of factors that holds observations back until a batch is
+complete: it is the e-value of a batch at the flip that completes it, and 1
+at every other flip.
 
 Here each e-value is the likelihood ratio of the number of heads in ten flips.
 
 ```{r}
 heads_in_ten <- function(x) dbinom(sum(x), 10, 0.7) / dbinom(sum(x), 10, 0.5)
 
-batched <- product_process(batch(heads_in_ten, size = 10))
-update(batched, new_x = flips[1:25])
+in_tens <- batched(observations(), heads_in_ten, size = 10)
+in_tens_wealth <- product_process(in_tens)
+update(in_tens_wealth, new_x = flips[1:25])
 
-batched
-value(batched, Inf)
+round(value(in_tens, Inf), 2)
+round(value(in_tens_wealth, Inf), 2)
+n_pending(in_tens)
 ```
 
-The path has one entry per flip, but only moves at the flip that completes a
-batch: an incomplete batch carries no evidence. Five flips are still waiting.
+Multiplying by 1 changes nothing, so the wealth has one entry per flip but
+only moves at the flip that completes a batch: an incomplete batch carries no
+evidence. Five flips are still waiting.
 
 `conditional` can return a `batch()` too, which lets it choose the size of
 each batch as it goes, and pass `data` on to the next call. It can base that
-choice on anything the e-process has done so far: the outcomes, its current
-value, and the log of completed batches.
+choice on anything that has happened so far: the outcomes, the evidence
+(the product of the factors so far), and the log of completed batches.
 
 This bettor estimates the bias from the flips so far, and asks for roughly as
 many flips as that estimate suggests are still needed to reach the threshold.
-The process itself knows nothing about the test, so the function takes the
+The batched process knows nothing about the test, so the function takes the
 threshold from where it is defined.
 
 ```{r}
-adaptive <- function(ep) {
-  past <- outcomes(ep)
+adaptive <- function(b) {
+  past <- outcomes(b)
   p_hat <- (sum(past) + 1) / (length(past) + 2)
 
   # Expected log-wealth gained per flip, if the estimate is right
   growth <- p_hat * log(2 * p_hat) + (1 - p_hat) * log(2 * (1 - p_hat))
-  still_needed <- log(1 / alpha) - value(ep, log = TRUE)
+  still_needed <- log(1 / alpha) - evidence(b, log = TRUE)
   size <- if (length(past) == 0) 8 else ceiling(max(still_needed, 1) / growth)
   size <- min(max(size, 4), 64)
 
@@ -433,12 +441,13 @@ adaptive <- function(ep) {
   )
 }
 
-sized <- product_process(conditional = adaptive)
+sized <- batched(observations(), conditional = adaptive)
+sized_wealth <- product_process(sized)
 next_batch(sized)$size  # how many flips to collect first
 
-update(sized, new_x = flips)
+update(sized_wealth, new_x = flips)
 
-stopping_time(above(1 / alpha), sized)
+stopping_time(above(1 / alpha), sized_wealth)
 head(batches(sized)[c("size", "n", "factor", "value")])
 ```
 

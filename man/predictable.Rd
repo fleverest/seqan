@@ -26,8 +26,10 @@ predictable.
 \item \code{\link[=lag.process]{lag()}} of any process is predictable.
 \item \code{\link[=counter]{counter()}} is predictable, because it does not depend on the data.
 \item \code{\link[=observations]{observations()}}, and any process that is fed data directly, is not.
+Nor is a \code{\link[=batched]{batched()}} process, which scores what it is given with a
+function.
 \item \code{\link[=combine]{combine()}}, \code{\link[=running]{running()}}, the running summaries, \code{\link[=remaining_mean]{remaining_mean()}},
-\code{\link[=product_process]{product_process()}} of a factor process, \code{\link[=stopped]{stopped()}}, \code{\link[=min_process]{min_process()}} and
+\code{\link[=product_process]{product_process()}}, \code{\link[=stopped]{stopped()}}, \code{\link[=min_process]{min_process()}} and
 \code{\link[=mean_process]{mean_process()}} are predictable when every process they are built from
 is.
 }

@@ -5,28 +5,20 @@
 \alias{e_process}
 \title{Product process}
 \usage{
-product_process(factor = NULL, conditional = NULL, stream = NULL, x = NULL)
+product_process(factor, stream = NULL)
 }
 \arguments{
-\item{factor}{A function mapping a batch of records to their factors, one
-per record, or a \code{\link[=batch]{batch()}}. A batch of records is a vector, or a matrix or
-data frame with one record per row. Alternatively a \link{process} whose value
-after each observation is the factor for that observation; see the
-section below.}
+\item{factor}{A \link{process} whose value after each observation is the factor
+for that observation. Or, as a shorthand, a function mapping records to
+their factors, one per record, or a \code{\link[=batch]{batch()}}; see Details.}
 
-\item{conditional}{A function of the process returning the factor (or
-\code{\link[=batch]{batch()}}) to use next. See the sections below.}
-
-\item{stream}{Optional \link{stream} to fetch data from; \code{NULL} to feed data
-directly with \code{update(ep, new_x = data)}}
-
-\item{x}{Optional \link{process} whose values are scored in place of data. Not
-with \code{stream}, nor with a \code{factor} that is a process.}
+\item{stream}{With a function or \code{\link[=batch]{batch()}} as \code{factor}: optional \link{stream}
+to fetch data from; \code{NULL} to feed data directly with
+\code{update(ep, new_x = data)}.}
 }
 \description{
-The running product of one factor per record (or per batch of records).
-With a function \code{f} as the factor, \code{M <- product_process(f)} is
-\deqn{M_0 = 1, \quad M_t = \prod_{i \le t} f(X_i)}{M_0 = 1, M_t = f(X_1) * ... * f(X_t)}
+The running product of a process of factors. \code{M <- product_process(A)} is
+\deqn{M_0 = 1, \quad M_t = \prod_{i \le t} A_i}{M_0 = 1, M_t = A_1 * ... * A_t}
 
 Its main use is as an e-process. When every factor is an e-variable given
 what came before it, the product is an e-process (a test supermartingale).
@@ -39,120 +31,40 @@ seqan only computes the product. It cannot check that the factors it is
 given are e-variables, so whether a product process is an e-process, and
 whether a test built on it has the guarantee above, is up to you.
 
-Give exactly one of \code{factor} and \code{conditional}:
+The factors can come from any process:
 \itemize{
-\item \code{factor} uses the same factor throughout. For an e-process it must be an
-e-variable for each record given the records before it, as it is for
-independent and identically distributed records.
-\item \code{conditional} chooses each factor from what has happened so far. It is
-called with the process itself. For an e-process it must return an
-e-variable that is valid conditionally on the observations already scored.
-Use it when the alternative is learned from the past, when the null for
-the next observation depends on the past (e.g. sampling without
-replacement), when the batch size is chosen as you go, or any mix of
-these.
+\item a \code{\link[=combine]{combine()}} of other processes, when each factor is a formula in
+quantities that are cheap to keep up to date, such as a running mean of
+the earlier observations. \code{vignette("building-test-processes")} builds
+the ALPHA martingale this way.
+\item a \code{\link[=batched]{batched()}} process, when a factor needs a whole batch of
+observations, or is chosen from what came before by a \code{conditional}
+function.
 }
 
-Factors must be non-negative. The product is accumulated on the log scale.
-If a factor is an S7 object with a function-valued \code{log_f} property (as the
-random variables of the ripr package are), that is used to get log factors
-directly; otherwise the log of its values is taken.
+As a shorthand, \code{factor} may be a function giving one factor per record,
+or a \code{\link[=batch]{batch()}}. \code{product_process(f)} is then
+\code{product_process(batched(observations(), f))}: the factor is applied to
+the data directly,
+\deqn{M_t = \prod_{i \le t} f(X_i)}{M_t = f(X_1) * ... * f(X_t)}
+and \code{stream} says where the data are fetched from.
+
+Factors must be non-negative. The product is accumulated on the log scale,
+and a \code{\link[=batched]{batched()}} process hands over the logs of its factors directly, so
+nothing is lost for factors too large or small to represent.
 
 A product process knows nothing about tests or error rates, and never
-stops: it can always be given more data. The first infinite value it takes
-is absorbing, so an infinite factor (for an e-variable, an outcome that is
-impossible under the null) makes the product infinite from then on, and a
-zero factor makes it zero from then on.
+stops: it can always be given more data. \code{update()} passes the data to the
+observations underneath the factor process. The first infinite value the
+product takes is absorbing, so an infinite factor (for an e-variable, an
+outcome that is impossible under the null) makes the product infinite from
+then on, and a zero factor makes it zero from then on.
 
 \code{value()} returns the product; use \code{value(ep, log = TRUE)} for its
 logarithm. The product starts at 1, so that is its value before any data.
 \code{value(ep, n)} gives the values after each of the last \code{n} observations, so
 \code{value(ep, Inf)} is the whole path, which is empty before any data.
 }
-\section{Batches}{
-
-A factor wrapped in \code{\link[=batch]{batch()}} gives one value for several observations. The
-process then holds observations back until the batch is complete. Batch
-\eqn{k} has size \eqn{s_k}, is completed by observation
-\deqn{n_k = s_1 + \dots + s_k, \quad n_0 = 0}{n_k = s_1 + ... + s_k, n_0 = 0}
-and has factor \eqn{E_k}, computed from
-\eqn{X_{n_{k-1}+1}, \dots, X_{n_k}}. The product moves only when a batch
-completes:
-\deqn{M_t = \prod_{k : n_k \le t} E_k}{M_t = product of E_k over the batches k with n_k <= t}
-\itemize{
-\item The history has one entry per observation received. It changes only at the
-observation that completes a batch and repeats the previous value in
-between, because an incomplete batch carries no evidence.
-\item \code{n_obs()} counts observations, so a stopping rule fires at the
-observation that completed the batch which triggered it.
-\item \code{\link[=n_pending]{n_pending()}} is the number of observations waiting for their batch,
-\eqn{t - n_K} once \eqn{K} batches are complete, and \code{\link[=batches]{batches()}} lists
-the completed ones: one row per \eqn{k}, giving \eqn{s_k}, \eqn{n_k},
-\eqn{E_k} and \eqn{M_{n_k}}.
-}
-}
-
-\section{A factor that is a process}{
-
-The factor can itself be a process, built from other processes with
-\code{\link[=observations]{observations()}}, \code{\link[=lag.process]{lag()}}, \code{\link[=combine]{combine()}} and the running
-summaries. The product is then worked out from the values of that process,
-so that \code{B <- product_process(A)} is
-\deqn{B_0 = 1, \quad B_t = \prod_{i \le t} A_i}{B_0 = 1, B_t = A_1 * ... * A_t}
-and it takes its data through \code{A}: \code{update()} passes the data down to the
-observations underneath. Use this when each factor depends on quantities
-that are cheap to keep up to date, such as a running mean of the earlier
-observations. \code{vignette("building-test-processes")} builds the ALPHA
-martingale this way.
-
-Batches, \code{conditional} and the functions for inspecting them do not apply
-to a product of a factor process.
-}
-
-\section{Applying a factor to another process}{
-
-With \code{x}, the factor (or \code{conditional}) is applied to the values of the
-process \code{x} in place of data of its own. The values of \code{x} are scored
-exactly as data would be, so batches, \code{conditional} and the functions for
-inspecting them all work, and \code{\link[=outcomes]{outcomes()}} gives the values of \code{x} scored
-so far. \code{update()} passes the data down to the observations underneath
-\code{x}. With \code{x = A}, read \eqn{A_i} for \eqn{X_i} in every formula above.
-
-Use this to give a batched or adaptive product the same recoded
-observations as other processes: for instance, each of several products
-applied to a different \code{\link[=combine]{combine()}} of one shared \code{\link[=observations]{observations()}}.
-
-For a plain function \code{f}, \code{product_process(f, x = x)} is the same process
-as \code{product_process(combine(f, x, vectorised = TRUE))}.
-}
-
-\section{Writing a conditional function}{
-
-\code{conditional} is called once for each batch (or each record, when it returns
-a plain factor), before any of that batch's observations are scored. It
-receives the process, from which it can read, when choosing batch \eqn{k}:
-\itemize{
-\item \code{\link[=outcomes]{outcomes()}}: the observations scored so far,
-\eqn{X_1, \dots, X_{n_{k-1}}}. Observations still waiting for their
-batch are never shown.
-\item \code{value(ep)} or \code{value(ep, log = TRUE)}: the product so far,
-\eqn{M_{n_{k-1}}}.
-\item \code{\link[=last_batch]{last_batch()}} and \code{\link[=batches]{batches()}}: the size, factor and stored \code{data} of the
-completed batches, so \code{last_batch(ep)$size} is \eqn{s_{k-1}} and
-\code{last_batch(ep)$factor} is \eqn{E_{k-1}}.
-}
-
-It returns either a plain factor, for a single record, or a \code{\link[=batch]{batch()}}
-giving \eqn{E_k} and \eqn{s_k}, which fixes how many observations the
-next factor will be based on and can carry \code{data} forward to later calls.
-\code{\link[=next_batch]{next_batch()}} asks for this choice ahead of the data, for instance to find
-out how many observations to collect next.
-
-The process does not know what it will be tested against. A conditional
-function that needs a threshold or an error rate, say to judge how much
-more data is needed, should take it from where the function was defined.
-}
-
 \examples{
 # A fixed e-variable (i.i.d. data).
 # H0: a coin is fair. The likelihood ratio against p = 0.7 is an e-variable,
@@ -168,67 +80,16 @@ value(ep)
 decision(test)
 stopping_time(test)
 
-# Choosing the alternative from the past (i.i.d. data).
-# H0: a coin is fair. The alternative for the next flip is the smoothed
-# proportion of heads seen so far.
-plug_in <- function(ep) {
-  past <- outcomes(ep)
-  p_hat <- (sum(past) + 1) / (length(past) + 2)
-  function(x) ifelse(x == 1, p_hat, 1 - p_hat) / 0.5
-}
-
-ep <- product_process(conditional = plug_in)
+# The same, with the factor written as a process
+flips <- observations()
+ep <- product_process(combine(lr, flips, vectorised = TRUE))
 set.seed(1)
 update(ep, new_x = rbinom(200, 1, 0.7))
-stopping_time(above(1 / 0.05), ep)
-
-# A null that changes with the past (sampling without replacement).
-# An urn holds 100 balls. H0: exactly 50 are red; the alternative says 60.
-# Each draw removes a ball, so both hypotheses give the next draw a
-# probability that depends on what has already been drawn.
-urn <- function(ep, n_balls = 100, red_null = 50, red_alt = 60) {
-  past <- outcomes(ep)
-  # Chance the next ball is red, if the urn started with `red` red balls
-  p_red <- function(red) {
-    min(max(red - sum(past), 0) / (n_balls - length(past)), 1)
-  }
-  p_null <- p_red(red_null)
-  p_alt <- p_red(red_alt)
-  function(x) ifelse(x == 1, p_alt / p_null, (1 - p_alt) / (1 - p_null))
-}
-
-ep <- product_process(conditional = urn)
-set.seed(1)
-update(ep, new_x = sample(rep(c(1, 0), c(60, 40))))
-# Drawing a 51st red ball is impossible under the null, so the e-process
-# ends up infinite
 value(ep)
 
-# Choosing the batch size as you go.
-# H0: a coin is fair. Score the flips in batches, with the alternative taken
-# from the flips so far and each batch twice the size of the one before.
-doubling <- function(ep) {
-  past <- outcomes(ep)
-  p_hat <- (sum(past) + 1) / (length(past) + 2)
-  previous <- last_batch(ep)
-  size <- if (is.null(previous)) 8 else 2 * previous$size
-  batch(
-    function(x) dbinom(sum(x), size, p_hat) / dbinom(sum(x), size, 0.5),
-    size = size,
-    data = list(p_hat = p_hat)
-  )
-}
-
-ep <- product_process(conditional = doubling)
-next_batch(ep)$size  # how many flips the first e-value needs
-set.seed(1)
-update(ep, new_x = rbinom(100, 1, 0.7))
-batches(ep)[c("size", "n", "factor", "value")]
-n_pending(ep)
-
-# A factor that is itself a process.
-# The plug-in bet again: before each flip, guess the chance of heads from
-# the flips so far, and bet accordingly against a fair coin.
+# A factor built from other processes.
+# The plug-in bet: before each flip, guess the chance of heads from the
+# flips so far, and bet accordingly against a fair coin.
 flips <- observations()
 guess <- combine(
   \(heads, t) (heads + 1) / (t + 2),
@@ -243,22 +104,13 @@ set.seed(1)
 update(ep, new_x = rbinom(200, 1, 0.7))
 stopping_time(above(1 / 0.05), ep)
 
-# A batched factor applied to another process.
-# Votes for candidates 1, 2 and 3. Two products share the same votes, each
-# scoring its own recoding of them in batches of ten.
-votes <- observations()
-is_1 <- combine(\(v) as.numeric(v == 1), votes)
-is_2 <- combine(\(v) as.numeric(v == 2), votes)
-ten <- function(p1) {
-  batch(\(x) dbinom(sum(x), 10, p1) / dbinom(sum(x), 10, 1 / 3), size = 10)
+# A factor for a batch of observations: see batched()
+heads_in_ten <- function(x) {
+  dbinom(sum(x), 10, 0.7) / dbinom(sum(x), 10, 0.5)
 }
-ep_1 <- product_process(ten(0.5), x = is_1)
-ep_2 <- product_process(ten(0.5), x = is_2)
-
+ep <- product_process(batched(observations(), heads_in_ten, size = 10))
 set.seed(1)
-update(votes, new_x = sample(1:3, 45, replace = TRUE, prob = c(5, 3, 2)))
-value(ep_1)
-value(ep_2)
-n_pending(ep_1)
+update(ep, new_x = rbinom(25, 1, 0.7))
+round(value(ep, Inf), 3)
 
 }
