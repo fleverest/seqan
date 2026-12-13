@@ -31,249 +31,224 @@ remotes::install_github("fleverest/seqan")
 
 ## Sources, streams and processes
 
-These examples involve no testing: they show how data reach a process,
-using the simplest one there is, a counter.
+These examples involve no testing. They show how data reach a process,
+using a common monitoring task: keeping the mean and variance of a set
+of readings up to date as more of them arrive.
 
-### Using a local vector as a data source
+### A data source
 
-``` r
-x <- c(4, 2, 1, 5, 3)
-src <- vector_source(x)
-
-get_n(src, 1, 3)
-```
-
-    ## [1] 4 2 1
+A thermometer logs a temperature, in Fahrenheit, every so often. A
+source wraps the vector the readings are collected in.
 
 ``` r
-get_rest(src, 3)
-```
+readings <- c(68.2, 67.6, 68.7, 69.8, 69.3)
+src <- vector_source(readings)
 
-    ## [1] 1 5 3
-
-``` r
 get_length(src)
 ```
 
     ## [1] 5
 
 ``` r
-# Peek inside.
-str(src)
+get_n(src, from = 1, n = 3)
 ```
 
-    ## <seqan::vector_source>
-    ##  @ description: chr "Vector 'x'"
-    ##  @ expr       : symbol x
-    ##  @ env        : <environment: R_GlobalEnv>
-
-### Using a stream
+    ## [1] 68.2 67.6 68.7
 
 ``` r
-s <- stream(source = src, transform_records = function(x) x + 1)
-
-s
+get_rest(src, from = 3)
 ```
 
-    ## <seqan::stream>
-    ##  @ source           : <seqan::vector_source>
-    ##  .. @ description: chr "Vector 'x'"
-    ##  .. @ expr       : symbol x
-    ##  .. @ env        : <environment: R_GlobalEnv> 
-    ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x55bf50bf6f90>
+    ## [1] 68.7 69.8 69.3
+
+### A stream
+
+A stream remembers how much of a source has been read, and can transform
+the records on their way through. This one converts the readings to
+Celsius.
 
 ``` r
-as.list(s@state)
+celsius <- stream(src, transform_records = function(x) (x - 32) / 1.8)
+
+fetch(celsius)
 ```
 
-    ## $current_idx
-    ## [1] 1
+    ## [1] 20.11111 19.77778 20.38889 21.00000 20.72222
 
 ``` r
-fetch(s)
-```
-
-    ## [1] 5 3 2 6 4
-
-``` r
-fetch(s)
+fetch(celsius)  # nothing new yet
 ```
 
     ## numeric(0)
 
 ``` r
-x <- c(x, c(8, 5))
-
-fetch(s)
+readings <- c(readings, 70.1, 68.9)
+fetch(celsius)  # only the readings added since
 ```
 
-    ## [1] 9 6
+    ## [1] 21.16667 20.50000
+
+### A process, fed directly
+
+A process is updated with new data and keeps the path of its value. Here
+are a running mean and a running variance, fed by hand.
 
 ``` r
-s
+average <- running_mean()
+spread <- running_variance()
+
+update(average, new_x = c(20.1, 19.8, 20.4))
+update(spread, new_x = c(20.1, 19.8, 20.4))
+
+average
 ```
 
-    ## <seqan::stream>
-    ##  @ source           : <seqan::vector_source>
-    ##  .. @ description: chr "Vector 'x'"
-    ##  .. @ expr       : symbol x
-    ##  .. @ env        : <environment: R_GlobalEnv> 
-    ##  @ transform_records: function (x)  
-    ##  @ state            : <environment: 0x55bf50bf6f90>
-
-``` r
-as.list(s@state)
-```
-
-    ## $current_idx
-    ## [1] 8
-
-### Using a simple process, with no data source
-
-``` r
-n_seen <- counter()
-
-n_seen
-```
-
-    ## Counter
-    ## Number of observations: 0 
-    ## Stream attached: No
-
-``` r
-value(n_seen)
-```
-
-    ## [1] 0
-
-``` r
-update(n_seen, new_x = c(2, 1, 7))
-
-n_seen
-```
-
-    ## Counter
+    ## Running mean
+    ## Current value: 20.1 
     ## Number of observations: 3 
     ## Stream attached: No
 
 ``` r
-value(n_seen)  # current value
+value(average)       # the mean so far
 ```
 
-    ## [1] 3
+    ## [1] 20.1
 
 ``` r
-value(n_seen, Inf)  # history of all values
+value(average, Inf)  # the mean after each reading
 ```
 
-    ## [1] 1 2 3
+    ## [1] 20.10 19.95 20.10
 
 ``` r
-update(n_seen, new_x = c(-1, 5, 3))
-value(n_seen)
+value(spread)
 ```
 
-    ## [1] 6
+    ## [1] 0.06
 
 ``` r
-value(n_seen, Inf)
+update(average, new_x = c(21.0, 20.7))
+value(average)
 ```
 
-    ## [1] 1 2 3 4 5 6
+    ## [1] 20.4
 
 ``` r
-reset(n_seen)
-value(n_seen)
+value(average, Inf)
 ```
 
-    ## [1] 0
+    ## [1] 20.100 19.950 20.100 20.325 20.400
 
 ``` r
-value(n_seen, Inf)
+reset(average)
+value(average)  # no data, no mean
 ```
 
-    ## integer(0)
+    ## [1] NaN
+
+Neither process stores the readings: each update only needs the new
+ones. `running_variance()` gives the population variance, which divides
+by the number of readings; `var()` divides by one fewer.
+
+### A process, fed from a stream
+
+Give a process a stream and `update()` fetches whatever is new. Each
+process needs a stream of its own, because a stream hands every record
+out once.
 
 ``` r
-update(n_seen, new_x = c(1, 3, 2))
-value(n_seen)
+average <- running_mean(
+  stream(src, transform_records = function(x) (x - 32) / 1.8)
+)
+spread <- running_variance(
+  stream(src, transform_records = function(x) (x - 32) / 1.8)
+)
+
+update(average)
+update(spread)
+
+average
 ```
 
-    ## [1] 3
-
-``` r
-value(n_seen, Inf)
-```
-
-    ## [1] 1 2 3
-
-``` r
-# Peek inside...
-str(n_seen)
-```
-
-    ## <seqan::counter>
-    ##  @ stream     : NULL
-    ##  @ description: chr "Data point counter"
-    ##  @ state      : <environment: 0x55bf4ebc8088>
-
-``` r
-as.list(n_seen@state)
-```
-
-    ## $values
-    ## [1] 1 2 3
-    ## 
-    ## $n
-    ## [1] 3
-
-### Using a simple process, with a local data source
-
-``` r
-reset(s)
-
-n_seen2 <- counter(s)
-
-n_seen2
-```
-
-    ## Counter
-    ## Number of observations: 0 
-    ## Stream attached: Yes
-
-``` r
-update(n_seen2)
-
-n_seen2
-```
-
-    ## Counter
+    ## Running mean
+    ## Current value: 20.52 
     ## Number of observations: 7 
     ## Stream attached: Yes
 
 ``` r
-value(n_seen2)
+spread
 ```
 
-    ## [1] 7
-
-``` r
-x <- c(x, c(8, 9))
-update(n_seen2)
-
-n_seen2
-```
-
-    ## Counter
-    ## Number of observations: 9 
+    ## Running variance
+    ## Current value: 0.2036 
+    ## Number of observations: 7 
     ## Stream attached: Yes
 
 ``` r
-value(n_seen2)
+# Two more readings come in
+readings <- c(readings, 71.4, 72.0)
+update(average)
+update(spread)
+
+value(average)
 ```
 
-    ## [1] 9
+    ## [1] 20.8642
+
+``` r
+value(spread)
+```
+
+    ## [1] 0.5700351
+
+### Tables of records
+
+A record can also be a row of a matrix or data frame, with a stream
+picking out the number a process needs. Here each record is a reading
+from one of two sensors, and the process follows the first sensor only.
+
+``` r
+log <- data.frame(
+  sensor = c("a", "b", "a", "a", "b"),
+  celsius = c(20.1, 23.4, 19.8, 20.4, 23.9)
+)
+
+sensor_a <- running_mean(stream(
+  vector_source(log),
+  transform_records = function(rows) rows$celsius[rows$sensor == "a"]
+))
+update(sensor_a)
+
+value(sensor_a, Inf)
+```
+
+    ## [1] 20.10 19.95 20.10
+
+``` r
+n_obs(sensor_a)
+```
+
+    ## [1] 3
+
+Two more processes are provided: `counter()` simply counts records, and
+`remaining_mean()` is for sampling without replacement from a population
+of known size. Given the mean of the whole population, usually the one a
+null hypothesis claims, it tracks the mean of the part not yet sampled.
+
+``` r
+# An urn of 10 balls, half of them red under the null; a red draw scores 1
+still_red <- remaining_mean(pop_size = 10, pop_mean = 0.5)
+value(still_red)
+```
+
+    ## [1] 0.5
+
+``` r
+update(still_red, new_x = c(1, 1, 0, 1))
+value(still_red, Inf)
+```
+
+    ## [1] 0.4444444 0.3750000 0.4285714 0.3333333
 
 ## Sequential tests
 
@@ -288,7 +263,7 @@ sequential_test(process, reject = above(20), accept = below(0.05))
 The test makes whichever decision comes first, and until then its
 decision is `"continue"`. The tests below are fed directly with
 `update(test, new_x = ...)`, but the process underneath can also be
-given a stream, exactly like the counter above.
+given a stream, exactly like the running mean above.
 
 ### Betting against a fair coin
 
