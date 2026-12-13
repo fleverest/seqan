@@ -303,8 +303,11 @@ S7::method(update, remaining_mean) <- function(object, new_x = NULL, ...) {
   after <- advance_running(object, new_x)
   total <- object@pop_size * object@pop_mean
   left <- object@pop_size - after$counts
-  # Nothing is left once the whole population is sampled: 0 / 0 is NaN
-  state$values <- c(state$values, (total - after$sums) / left)
+  remaining <- (total - after$sums) / left
+  # Nothing is left once the whole population is sampled. Set that explicitly:
+  # the numerator is zero only up to rounding, so the division can give +-Inf.
+  remaining[left == 0L] <- NaN
+  state$values <- c(state$values, remaining)
   invisible(object)
 }
 

@@ -148,6 +148,12 @@ test_that("remaining_mean has nothing left once the population is sampled", {
 
   expect_equal(n_obs(left), length(x))
   expect_identical(value(left), NaN)
+
+  # Also when rounding leaves a little of the total over: here 3 * 0.3 and
+  # 0.1 + 0.2 + 0.6 differ in the last digit, so the division would give -Inf
+  inexact <- remaining_mean(pop_size = 3, pop_mean = 0.3)
+  update(inexact, new_x = c(0.1, 0.2, 0.6))
+  expect_identical(value(inexact), NaN)
 })
 
 test_that("remaining_mean refuses more than the population holds", {
