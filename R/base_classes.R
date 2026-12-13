@@ -147,6 +147,7 @@ S7::method(fetch, stream) <- function(stream, ...) {
 #' @return The object (invisibly), with state reset
 #' @export
 reset <- S7::new_generic("reset", "object", function(object, ...) {
+  data_changed()
   S7::S7_dispatch()
 })
 
@@ -217,6 +218,8 @@ NULL
 # New data for an update: `new_x` if given, otherwise whatever is unseen on the
 # process's stream.
 new_data <- function(process, new_x = NULL) {
+  # Every process that receives data gets it through here
+  data_changed()
   if (!is.null(new_x)) {
     return(new_x)
   }
@@ -257,42 +260,23 @@ n_obs <- S7::new_generic("n_obs", "process", function(process, ...) {
 
 # The value after each observation so far, optionally on the log scale.
 path <- S7::new_generic("path", "process", function(process, log = FALSE, ...) {
-  begin_evaluation()
-  on.exit(end_evaluation())
   S7::S7_dispatch()
 })
-
-# One evaluation is everything worked out for a single outermost request for
-# a path. No data can arrive part-way through one, so a process that is
-# reached by several routes need only work its path out once: processes with
-# no data of their own remember their path for the evaluation they are in.
-evaluation <- new.env(parent = emptyenv())
-evaluation$depth <- 0L
-evaluation$id <- 0
-
-begin_evaluation <- function() {
-  if (evaluation$depth == 0L) {
-    evaluation$id <- evaluation$id + 1
-  }
-  evaluation$depth <- evaluation$depth + 1L
-  invisible(NULL)
-}
-
-end_evaluation <- function() {
-  evaluation$depth <- evaluation$depth - 1L
-  invisible(NULL)
-}
-
-# Run `expr`, which may ask for several paths, as one evaluation.
-as_one_evaluation <- function(expr) {
-  begin_evaluation()
-  on.exit(end_evaluation())
-  expr
-}
 
 S7::method(path, process) <- function(process, log = FALSE, ...) {
   values <- value(process, Inf)
   if (log) log(values) else values
+}
+
+# A count of every time data has reached, or been cleared from, any process.
+# A process with no data of its own keeps the path it last worked out, and
+# reuses it for as long as this count has not moved.
+data_version <- new.env(parent = emptyenv())
+data_version$count <- 0
+
+data_changed <- function() {
+  data_version$count <- data_version$count + 1
+  invisible(NULL)
 }
 
 # The value before any data.

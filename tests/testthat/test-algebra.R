@@ -287,7 +287,48 @@ test_that("an error part-way leaves later evaluations working", {
   reset(fussy)
   update(fussy, new_x = c(1, 2))
   expect_equal(value(fussy, Inf), c(1, 2))
-  expect_equal(seqan:::evaluation$depth, 0L)
+})
+
+test_that("a path is worked out once until the data change", {
+  calls <- 0L
+  x <- observations()
+  # Counts the times it is given a whole path (not a single starting value)
+  counted <- combine(
+    \(x) {
+      if (length(x) > 1L) calls <<- calls + 1L
+      x
+    },
+    x, vectorised = TRUE
+  )
+  twice <- combine(\(a, b) a + b, counted, lag(counted))
+  update(twice, new_x = c(1, 2, 3))
+
+  value(twice)
+  value(twice, Inf)
+  print(sequential_test(twice, reject = above(100))) |> capture.output()
+  expect_equal(calls, 1L)
+
+  update(twice, new_x = 4)
+  expect_equal(value(twice, Inf), c(NA, 3, 5, 7))
+  expect_equal(calls, 2L)
+
+  reset(twice)
+  expect_identical(value(twice, Inf), numeric(0))
+})
+
+test_that("data reaching one graph does not disturb another's values", {
+  x <- observations()
+  y <- observations()
+  sum_x <- running_sum(x)
+  sum_y <- running_sum(y)
+  update(sum_x, new_x = c(1, 2))
+  expect_equal(value(sum_x), 3)
+
+  update(sum_y, new_x = c(10, 20))
+  expect_equal(value(sum_x), 3)
+  expect_equal(value(sum_y), 30)
+  reset(sum_y)
+  expect_equal(value(sum_x, Inf), c(1, 3))
 })
 
 test_that("min_process and mean_process take a list", {
@@ -303,7 +344,10 @@ test_that("min_process and mean_process take a list", {
 # --- ALPHA and a plurality audit, as in the vignette ---------------------------
 
 shrunk_mean <- function(x, eta0, d = 100) {
-  combine(\(sum, n) (d * eta0 + sum) / (d + n), running_sum(x), counter(x))
+  combine(
+    \(sum, n) (d * eta0 + sum) / (d + n), running_sum(x), counter(x),
+    vectorised = TRUE
+  )
 }
 
 alpha_term <- function(x, m, eta, u = 1) {
@@ -316,8 +360,11 @@ alpha_term <- function(x, m, eta, u = 1) {
 alpha_mart <- function(x, eta0, N, t = 1 / 2, u = 1, eps = 1e-6) {
   m <- lag(remaining_mean(x, pop_size = N, pop_mean = t))
   eta <- lag(shrunk_mean(x, eta0 = eta0))
-  eta <- combine(\(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m)
-  product_process(combine(alpha_term, x, m, eta))
+  eta <- combine(
+    \(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m,
+    vectorised = TRUE
+  )
+  product_process(combine(alpha_term, x, m, eta, vectorised = TRUE))
 }
 
 # ALPHA written out as a loop, for comparison
@@ -395,4 +442,26 @@ test_that("a plurality audit is the minimum of stopped pairwise martingales", {
   )
   # One set of ballots feeds both martingales
   expect_equal(n_obs(ballots), 600)
+})
+
+test_that("ALPHA is the same whether its functions are vectorised or not", {
+  slow_term <- function(x, m, eta) {
+    if (m < 0) return(Inf)
+    if (m > 1) return(1)
+    (if (x == 0) 0 else x / m) * (eta - m) / (1 - m) + (1 - eta) / (1 - m)
+  }
+  slow <- function(x, eta0, N) {
+    m <- lag(remaining_mean(x, pop_size = N, pop_mean = 0.5))
+    eta <- lag(combine(\(s, n) (100 * eta0 + s) / (100 + n),
+                       running_sum(x), counter(x)))
+    eta <- combine(\(eta, m) min(max(eta, m + 1e-6), 1 - 1e-6), eta, m)
+    product_process(combine(slow_term, x, m, eta))
+  }
+  set.seed(5)
+  scores <- sample(rep(c(1, 0, 0.5), c(300, 200, 100)))[1:250]
+  a <- slow(observations(), 0.58, N = 600)
+  b <- alpha_mart(observations(), eta0 = 0.58, N = 600)
+  update(a, new_x = scores)
+  update(b, new_x = scores)
+  expect_equal(value(a, Inf), value(b, Inf))
 })

@@ -206,12 +206,13 @@ S7::method(n_obs, derived_process) <- function(process, ...) {
 }
 
 S7::method(path, derived_process) <- function(process, log = FALSE, ...) {
-  # Worked out once per evaluation, however many routes lead here
+  # Worked out once for each state of the data, however many routes lead here
+  # and however often it is asked for
   state <- process@state
-  if (!identical(state$evaluation, evaluation$id)) {
+  if (!identical(state$version, data_version$count)) {
     shared_clock(process@inputs)
     state$values <- process@compute(lapply(process@inputs, path))
-    state$evaluation <- evaluation$id
+    state$version <- data_version$count
   }
   if (log) log(state$values) else state$values
 }

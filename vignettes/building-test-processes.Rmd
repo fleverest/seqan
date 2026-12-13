@@ -133,9 +133,16 @@ towards a starting guess `eta0` as though `d` earlier draws had come out at
 
 ```{r}
 shrunk_mean <- function(x, eta0, d = 100) {
-  combine(\(sum, n) (d * eta0 + sum) / (d + n), running_sum(x), counter(x))
+  combine(
+    \(sum, n) (d * eta0 + sum) / (d + n), running_sum(x), counter(x),
+    vectorised = TRUE
+  )
 }
 ```
+
+`vectorised = TRUE` says the function works on whole vectors at once, which
+arithmetic like this does. It is there for speed and changes nothing else;
+there is more on it at the end.
 
 Then the payoff of one draw, as an ordinary function of three numbers:
 
@@ -155,9 +162,12 @@ And the martingale itself:
 alpha_mart <- function(x, eta0, N, t = 1 / 2, u = 1, eps = 1e-6) {
   m   <- lag(remaining_mean(x, pop_size = N, pop_mean = t))
   eta <- lag(shrunk_mean(x, eta0 = eta0))
-  eta <- combine(\(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m)
+  eta <- combine(
+    \(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m,
+    vectorised = TRUE
+  )
 
-  product_process(combine(alpha_term, x, m, eta))
+  product_process(combine(alpha_term, x, m, eta, vectorised = TRUE))
 }
 ```
 
@@ -174,7 +184,7 @@ Each line of `alpha_mart()` is one or two boxes.
 | `shrunk_mean(x, eta0)` | `shrunk_mean(x)` | Combines the two into a guess at the mean. |
 | `eta <- lag(...)` | `eta <- lag(...)` | The guess as it stood before each draw. |
 | `eta <- combine(...)` | `eta <- combine(...)` | Keeps the guess strictly between `m` and `u`, where the bet makes sense. This needs both `eta` and `m`, which is why an arrow crosses from the left. |
-| `combine(alpha_term, x, m, eta)` | `combine(alpha_term, ...)` | The payoff of each draw. |
+| `combine(alpha_term, x, m, eta, ...)` | `combine(alpha_term, ...)` | The payoff of each draw. |
 | `product_process(...)` | `product_process(...)` | The running product of the payoffs. |
 
 The two `lag()` calls are the two grey boxes in the middle. Everything above
@@ -216,7 +226,10 @@ to show the range:
 ```{r}
 # For a population of 0s and 1s: the posterior mean under a Beta(a, b) prior
 posterior_mean <- function(x, a, b) {
-  combine(\(sum, n) (a + sum) / (a + b + n), running_sum(x), counter(x))
+  combine(
+    \(sum, n) (a + sum) / (a + b + n), running_sum(x), counter(x),
+    vectorised = TRUE
+  )
 }
 
 # A mean that forgets: each new score gets weight w, the past gets the rest
@@ -437,8 +450,20 @@ value(combine(min, a, b), Inf)
 value(combine(pmin, a, b, vectorised = TRUE), Inf)
 ```
 
-`alpha_term()` above is written with `ifelse()` and vector indexing, so it
-could be given to `combine()` with `vectorised = TRUE` as it stands.
+The functions in `alpha_mart()` are all written for whole vectors
+(`ifelse()`, `pmin()`, plain arithmetic), which is why they could be given
+with `vectorised = TRUE`. The assorters are left to be called once per ballot,
+which is simpler to write and fast enough. If a vectorised function is given
+without `vectorised = TRUE` it still works, only more slowly; if a function
+that is not vectorised is given with it, `combine()` stops with an error when
+the result has the wrong length.
+
+**Values are kept until the data change.** Asking for a value works out the
+whole path from the observations, and keeps it until `update()` or `reset()`
+is next called. So printing a test, reading its decision and plotting its path
+cost one calculation between them. Feeding one observation at a time and
+asking for a value after each is the slow way to use these processes, because
+every value is then worked out afresh from all the data so far.
 
 **`lag()` and dplyr.** `lag()` here is a method for `stats::lag()`. dplyr has
 a `lag()` of its own that takes precedence when dplyr is attached; write
