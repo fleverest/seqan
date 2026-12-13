@@ -69,23 +69,34 @@ reading <- function(p, log) {
 
 # Feed `data` to a fresh build() in chunks ending at `ends`, reading after
 # every chunk, and compare each reading with the start of `whole`, the
-# reading after all the data were fed at once.
+# reading after all the data were fed at once. Every reading is compared, but
+# they are reported as one expectation for each way of chunking, which keeps
+# the file quick to run.
 expect_same_in_chunks <- function(build, data, ends, whole, log, label) {
   p <- build()
   from <- 1L
+  problems <- character(0)
+  differs <- function(what, now, expected, end) {
+    same <- all.equal(now, expected)
+    if (!isTRUE(same)) {
+      problems[length(problems) + 1L] <<- sprintf(
+        "%s after observation %d: %s", what, end, paste(same, collapse = "; ")
+      )
+    }
+  }
   for (end in ends) {
     update(p, new_x = rows(data, from:end))
     from <- end + 1L
     now <- reading(p, log)
-    where <- sprintf("%s, after observation %d", label, end)
-    expect_equal(now$t, end, info = where)
-    expect_equal(now$path, whole$path[seq_len(end)], info = where)
-    expect_equal(now$last, whole$path[end], info = where)
+    differs("n_obs", now$t, end, end)
+    differs("path", now$path, whole$path[seq_len(end)], end)
+    differs("value", now$last, whole$path[end], end)
     if (log) {
-      expect_equal(now$log_path, whole$log_path[seq_len(end)], info = where)
-      expect_equal(now$log_last, whole$log_path[end], info = where)
+      differs("log path", now$log_path, whole$log_path[seq_len(end)], end)
+      differs("log value", now$log_last, whole$log_path[end], end)
     }
   }
+  expect_identical(problems, character(0), info = label)
   invisible(p)
 }
 
