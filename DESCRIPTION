@@ -7,8 +7,9 @@ Authors@R: c(person("Floyd", "Everest", , "floyd.everest@monash.edu", role = c("
 Description: Statistics and tests that are updated as data arrive. A process
     has a value after each observation; processes are built from one another,
     fed data directly or from a stream, and watched by stopping rules and
-    sequential tests. Includes running summaries, products of e-variables
-    with batching, Wald's sequential probability ratio test and the ALPHA
+    sequential tests. For sequential estimation and sequential hypothesis
+    testing: includes running summaries, products of e-variables with
+    batching, Wald's sequential probability ratio test and the ALPHA
     martingale.
 License: GPL-3
 Encoding: UTF-8
