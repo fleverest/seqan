@@ -266,14 +266,14 @@ As an example, keep testing $H_0 : p = \tfrac12$, but now:
   $$E_k = \frac{\hat p_k^{\,H_k} \, (1 - \hat p_k)^{\,s_k - H_k}}{0.5^{\,s_k}}$$
 
 In code this is a `conditional` function. It is called once per batch, just
-before the batch begins, and is handed the batched process so that it can
-read the past from it:
+before the batch begins, and is handed the past: everything up to the end of
+batch $k - 1$, and nothing later.
 
 ```{r}
-choose <- function(b) {
-  past  <- outcomes(b)                                # X_1, ..., X_{n_{k-1}}
-  p_hat <- (1 + sum(past)) / (2 + length(past))       # p-hat_k
-  size  <- if (evidence(b) < 4) 20 else 5             # s_k, from M_{n_{k-1}}
+choose <- function(past) {
+  scored  <- outcomes(past)                                # X_1, ..., X_{n_{k-1}}
+  p_hat <- (1 + sum(scored)) / (2 + length(scored))       # p-hat_k
+  size  <- if (evidence(past) < 4) 20 else 5             # s_k, from M_{n_{k-1}}
   batch(
     function(x) {                                     # x holds batch k
       h <- sum(x)                                     # H_k
@@ -289,10 +289,10 @@ m <- product_process(b)                               # M_t
 
 | Mathematics | Code, inside `choose` |
 |:------------|:--------------------|
-| $X_1, \dots, X_{n_{k-1}}$, the observations scored so far | `outcomes(b)` |
-| $n_{k-1}$ | `length(outcomes(b))` |
-| $M_{n_{k-1}}$, the product so far | `evidence(b)` |
-| $s_{k-1}$, $E_{k-1}$ | `last_batch(b)$size`, `last_batch(b)$factor` |
+| $X_1, \dots, X_{n_{k-1}}$, the observations scored so far | `outcomes(past)` |
+| $n_{k-1}$ | `length(outcomes(past))` |
+| $M_{n_{k-1}}$, the product so far | `evidence(past)` |
+| $s_{k-1}$, $E_{k-1}$ | `last_batch(past)$size`, `last_batch(past)$factor` |
 | $(E_k, s_k)$, the choice for batch $k$ | the `batch(...)` returned |
 
 Outside that function, the same objects describe where the process stands after
@@ -305,8 +305,10 @@ $t$ observations, of which $K$ batches are complete:
 | $s_{K+1}$, how many observations the next factor needs | `next_batch(b)$size` |
 
 Observations still waiting for their batch are never shown to it:
-`outcomes(b)` stops at $n_{k-1}$. This is what makes $s_k$ and $E_k$ depend
-on the past alone.
+`outcomes(past)` stops at $n_{k-1}$. This is what makes $s_k$ and $E_k$
+depend on the past alone. `past` is not the process `b`: asking it for
+`value()` or `n_obs()` is an error, because those would tell the function
+about more than the past.
 
 ```{r}
 set.seed(2)

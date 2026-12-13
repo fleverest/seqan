@@ -32,8 +32,9 @@ NULL
 #' Give exactly one of `factor` and `conditional`:
 #'
 #' - `factor` uses the same factor throughout: a function giving one factor
-#'   per record, or, with `size` (or as a [batch()]), one factor for each
-#'   batch of `size` records.
+#'   per record, or, with `size`, one factor for each batch of `size` records.
+#'   `batched(x, e, size = 10)` and `batched(x, batch(e, size = 10))` are the
+#'   same; [batch()] is what a `conditional` function returns.
 #' - `conditional` chooses each factor, and the size of its batch, from what
 #'   has happened so far. Use it when the alternative is learned from the
 #'   past, when the null for the next observation depends on the past (e.g.
@@ -60,30 +61,38 @@ NULL
 #'
 #' @section Writing a conditional function:
 #' `conditional` is called once for each batch (or each record, when it returns
-#' a plain factor), before any of that batch's observations are scored. It
-#' receives the batched process itself, from which it can read, when choosing
-#' batch \eqn{k}:
+#' a plain factor), before any of that batch's observations are scored. It is
+#' given the past of the batched process, from which it can read, when
+#' choosing batch \eqn{k}:
 #'
 #' - [outcomes()]: the observations scored so far,
 #'   \eqn{A_1, \dots, A_{n_{k-1}}}. Observations still waiting for their
 #'   batch are never shown.
 #' - [evidence()]: the product of the factors so far, \eqn{M_{n_{k-1}}}. Use
-#'   `evidence(b, log = TRUE)` for its logarithm.
+#'   `evidence(past, log = TRUE)` for its logarithm.
 #' - [last_batch()] and [batches()]: the size, factor and stored `data` of the
-#'   completed batches, so `last_batch(b)$size` is \eqn{s_{k-1}} and
-#'   `last_batch(b)$factor` is \eqn{E_{k-1}}.
+#'   completed batches, so `last_batch(past)$size` is \eqn{s_{k-1}} and
+#'   `last_batch(past)$factor` is \eqn{E_{k-1}}.
 #'
 #' It returns either a plain factor, for a single record, or a [batch()]
 #' giving \eqn{E_k} and \eqn{s_k}, which fixes how many observations the
 #' next factor will be based on and can carry `data` forward to later calls.
-#' [next_batch()] asks for this choice ahead of the data, for instance to find
-#' out how many observations to collect next.
+#' Outside the function, [next_batch()] asks for this choice ahead of the
+#' data, for instance to find out how many observations to collect next.
 #'
-#' Read the past only through these functions. The value of any other process
-#' may already include observations beyond \eqn{n_{k-1}} when `conditional`
-#' is called, so reading one would let the choice depend on data it should
-#' not have seen. Note that `value(b)` is the latest factor, not the product:
-#' use `evidence(b)` for the product.
+#' What the function is given is the past, not the process. `value()`,
+#' `n_obs()`, [n_pending()] and [next_batch()] are errors on it: the value of
+#' a batched process is its latest factor, not the product, and the others
+#' would tell the function about observations beyond \eqn{n_{k-1}}.
+#'
+#' For the same reason, do not read any other process inside the function.
+#' Its value may already include observations beyond \eqn{n_{k-1}} when
+#' `conditional` is called, and the choice would then depend on data it
+#' should not have seen.
+#'
+#' `evidence()` is the product of this process's own factors. It is the value
+#' of `product_process(b)`, but not of a product that multiplies in anything
+#' else as well.
 #'
 #' A conditional function that needs a threshold or an error rate, say to
 #' judge how much more data is needed, should take it from where the function
@@ -96,8 +105,8 @@ NULL
 #'   or data frame with one record per row.
 #' @param size With a function as `factor`: the number of records in each
 #'   batch, for a function that gives one value for the whole batch.
-#' @param conditional A function of the batched process returning the factor
-#'   (or [batch()]) to use next. See the section below.
+#' @param conditional A function of the past of the batched process,
+#'   returning the factor (or [batch()]) to use next. See the section below.
 #'
 #' @return A [process].
 #'
@@ -123,11 +132,11 @@ NULL
 #' # An urn holds 100 balls. H0: exactly 50 are red; the alternative says 60.
 #' # Each draw removes a ball, so both hypotheses give the next draw a
 #' # probability that depends on what has already been drawn.
-#' urn <- function(b, n_balls = 100, red_null = 50, red_alt = 60) {
-#'   past <- outcomes(b)
+#' urn <- function(past, n_balls = 100, red_null = 50, red_alt = 60) {
+#'   scored <- outcomes(past)
 #'   # Chance the next ball is red, if the urn started with `red` red balls
 #'   p_red <- function(red) {
-#'     min(max(red - sum(past), 0) / (n_balls - length(past)), 1)
+#'     min(max(red - sum(scored), 0) / (n_balls - length(scored)), 1)
 #'   }
 #'   p_null <- p_red(red_null)
 #'   p_alt <- p_red(red_alt)
@@ -144,10 +153,10 @@ NULL
 #' # Choosing the batch size as you go.
 #' # H0: a coin is fair. Score the flips in batches, with the alternative taken
 #' # from the flips so far, and small batches once the evidence is strong.
-#' adaptive <- function(b) {
-#'   past <- outcomes(b)
-#'   p_hat <- (sum(past) + 1) / (length(past) + 2)
-#'   size <- if (evidence(b) < 4) 20 else 5
+#' adaptive <- function(past) {
+#'   scored <- outcomes(past)
+#'   p_hat <- (sum(scored) + 1) / (length(scored) + 2)
+#'   size <- if (evidence(past) < 4) 20 else 5
 #'   batch(
 #'     function(x) dbinom(sum(x), size, p_hat) / dbinom(sum(x), size, 0.5),
 #'     size = size,
@@ -368,7 +377,7 @@ current_batch <- function(process) {
     chosen <- if (is.null(process@conditional)) {
       process@factor
     } else {
-      process@conditional(process)
+      process@conditional(past_of(process))
     }
     state$current <- if (S7::S7_inherits(chosen, batch)) {
       list(factor = chosen@factor, size = chosen@size, data = chosen@data)
@@ -535,8 +544,82 @@ S7::method(print, batched) <- function(x, ...) {
   invisible(x)
 }
 
+# What a conditional function is handed: the past of a batched process, as
+# far as the batch about to be chosen. It reads the same state as the process
+# but is not a process, so that the rule cannot read (or do) anything through
+# it that it should not: value() would be the latest factor and n_obs() would
+# count observations beyond the batch, and neither is the past.
+batch_past <- S7::new_class("batch_past",
+  properties = list(state = S7::class_environment)
+)
+
+# Made once for each batched process, and kept
+past_of <- function(process) {
+  state <- process@state
+  if (is.null(state$past)) {
+    state$past <- batch_past(state = state)
+  }
+  state$past
+}
+
+is_past <- function(x) S7::S7_inherits(x, batch_past)
+
+not_in_the_past <- function(what, instead = NULL) {
+  stop(
+    sprintf("`%s` is not available inside a conditional function.", what),
+    if (!is.null(instead)) paste0(" ", instead),
+    "\nThe function is given the past of the batched process, which can be ",
+    "read with outcomes(), evidence(), last_batch() and batches().",
+    call. = FALSE
+  )
+}
+
+S7::method(value, batch_past) <- function(process, n = 1L, ...) {
+  not_in_the_past("value()", "Use evidence() for the product so far.")
+}
+
+S7::method(n_obs, batch_past) <- function(process, ...) {
+  not_in_the_past("n_obs()", "Use length(outcomes()) for the number scored.")
+}
+
+S7::method(update, batch_past) <- function(object, ...) {
+  not_in_the_past("update()")
+}
+
+S7::method(reset, batch_past) <- function(object, ...) {
+  not_in_the_past("reset()")
+}
+
+S7::method(predictable, batch_past) <- function(process, ...) {
+  not_in_the_past("predictable()")
+}
+
+S7::method(print, batch_past) <- function(x, ...) {
+  state <- x@state
+  cat("The past of a batched process\n")
+  cat("Observations scored:", state$n_scored, "\n")
+  cat("Completed batches:", state$n_batches, "\n")
+  cat(
+    "Product of the factors so far:",
+    format(exp(state$log_value), digits = 4), "\n"
+  )
+  invisible(x)
+}
+
+# The state to inspect: of a batched process, of the factor of a product, or
+# of the past handed to a conditional function.
+batched_state <- function(process) {
+  if (is_past(process)) {
+    return(process@state)
+  }
+  as_batched(process)@state
+}
+
 # The batched process behind `process`: itself, or the factor of a product.
-as_batched <- function(process) {
+as_batched <- function(process, what = NULL) {
+  if (is_past(process)) {
+    not_in_the_past(what)
+  }
   if (S7::S7_inherits(process, product_process)) {
     process <- process@factor
   }
@@ -553,16 +636,16 @@ as_batched <- function(process) {
 #' Inspect a batched process
 #'
 #' @description
-#' What a [batched()] process has seen and done so far. These are mainly for
-#' use inside a `conditional` function, which chooses the next factor from
-#' them.
+#' What a [batched()] process has seen and done so far. The first four are
+#' also what a `conditional` function reads the past with, to choose the next
+#' factor.
 #'
 #' - `outcomes()`: the observations scored so far.
 #' - `evidence()`: the product of the factors so far.
-#' - `n_pending()`: how many observations are waiting for their batch to be
-#'   completed.
 #' - `batches()`: the completed batches.
 #' - `last_batch()`: the most recently completed batch.
+#' - `n_pending()`: how many observations are waiting for their batch to be
+#'   completed.
 #' - `next_batch()`: the batch that will be scored next.
 #'
 #' @details
@@ -586,6 +669,8 @@ as_batched <- function(process) {
 #' batch.
 #'
 #' @param process A [batched()] process, or a [product_process()] of one.
+#'   Inside a `conditional` function, the past it is given, for `outcomes()`,
+#'   `evidence()`, `batches()` and `last_batch()`.
 #' @param log For `evidence()`: if `TRUE`, the log of the product.
 #' @return
 #' - `outcomes()`: a vector, or a matrix or data frame with one observation
@@ -622,7 +707,7 @@ NULL
 #' @rdname batched_state
 #' @export
 outcomes <- function(process) {
-  state <- as_batched(process)@state
+  state <- batched_state(process)
   if (is.null(state$records)) {
     return(NULL)
   }
@@ -632,21 +717,21 @@ outcomes <- function(process) {
 #' @rdname batched_state
 #' @export
 evidence <- function(process, log = FALSE) {
-  log_value <- as_batched(process)@state$log_value
+  log_value <- batched_state(process)$log_value
   if (log) log_value else exp(log_value)
 }
 
 #' @rdname batched_state
 #' @export
 n_pending <- function(process) {
-  state <- as_batched(process)@state
+  state <- as_batched(process, "n_pending()")@state
   n_records(state$records) - state$n_scored
 }
 
 #' @rdname batched_state
 #' @export
 batches <- function(process) {
-  log <- batch_log(as_batched(process)@state)
+  log <- batch_log(batched_state(process))
   field <- function(name, type) {
     vapply(log, function(b) b[[name]], type)
   }
@@ -663,7 +748,7 @@ batches <- function(process) {
 #' @rdname batched_state
 #' @export
 last_batch <- function(process) {
-  state <- as_batched(process)@state
+  state <- batched_state(process)
   if (state$n_batches == 0L) {
     return(NULL)
   }
@@ -680,7 +765,7 @@ last_batch <- function(process) {
 #' @rdname batched_state
 #' @export
 next_batch <- function(process) {
-  process <- as_batched(process)
+  process <- as_batched(process, "next_batch()")
   if (!is_sequential(process)) {
     return(list(size = 1L, data = NULL))
   }

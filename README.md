@@ -418,8 +418,8 @@ you would not normally know. Instead you can learn the stake as you go,
 using only the flips already seen. `batched()` makes a process of
 factors by scoring the observations, and with `conditional` the
 e-variable for each flip is chosen from the flips before it:
-`conditional` is given the batched process, and `outcomes()` returns the
-flips it has scored so far.
+`conditional` is given the past, and `outcomes()` returns the flips
+scored so far.
 
 Here the stake follows the proportion of heads so far (smoothed, so that
 it starts at zero): if heads has come up a fraction `p_hat` of the time,
@@ -432,9 +432,9 @@ F_t = \begin{cases} 2 \hat p_{t-1} & X_t = 1 \\
 2 (1 - \hat p_{t-1}) & X_t = 0. \end{cases}$$
 
 ``` r
-plug_in <- function(b) {
-  past <- outcomes(b)
-  p_hat <- (sum(past) + 1) / (length(past) + 2)
+plug_in <- function(past) {
+  scored <- outcomes(past)
+  p_hat <- (sum(scored) + 1) / (length(scored) + 2)
   function(x) ifelse(x == 1, 2 * p_hat, 2 * (1 - p_hat))
 }
 
@@ -501,11 +501,11 @@ are. Balls are drawn without replacement, so each draw changes the
 chance that the next one is red, under both hypotheses.
 
 ``` r
-urn <- function(b, n_balls = 100, red_null = 50, red_alt = 60) {
-  past <- outcomes(b)
+urn <- function(past, n_balls = 100, red_null = 50, red_alt = 60) {
+  scored <- outcomes(past)
   # Chance the next ball is red, if the urn started with `red` red balls
   p_red <- function(red) {
-    min(max(red - sum(past), 0) / (n_balls - length(past)), 1)
+    min(max(red - sum(scored), 0) / (n_balls - length(scored)), 1)
   }
   p_null <- p_red(red_null)
   p_alt <- p_red(red_alt)
@@ -588,14 +588,14 @@ reach the threshold. The batched process knows nothing about the test,
 so the function takes the threshold from where it is defined.
 
 ``` r
-adaptive <- function(b) {
-  past <- outcomes(b)
-  p_hat <- (sum(past) + 1) / (length(past) + 2)
+adaptive <- function(past) {
+  scored <- outcomes(past)
+  p_hat <- (sum(scored) + 1) / (length(scored) + 2)
 
   # Expected log-wealth gained per flip, if the estimate is right
   growth <- p_hat * log(2 * p_hat) + (1 - p_hat) * log(2 * (1 - p_hat))
-  still_needed <- log(1 / alpha) - evidence(b, log = TRUE)
-  size <- if (length(past) == 0) 8 else ceiling(max(still_needed, 1) / growth)
+  still_needed <- log(1 / alpha) - evidence(past, log = TRUE)
+  size <- if (length(scored) == 0) 8 else ceiling(max(still_needed, 1) / growth)
   size <- min(max(size, 4), 64)
 
   batch(

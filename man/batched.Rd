@@ -17,8 +17,8 @@ or data frame with one record per row.}
 \item{size}{With a function as \code{factor}: the number of records in each
 batch, for a function that gives one value for the whole batch.}
 
-\item{conditional}{A function of the batched process returning the factor
-(or \code{\link[=batch]{batch()}}) to use next. See the section below.}
+\item{conditional}{A function of the past of the batched process,
+returning the factor (or \code{\link[=batch]{batch()}}) to use next. See the section below.}
 }
 \value{
 A \link{process}.
@@ -52,8 +52,9 @@ stands still while a batch fills and moves when it completes.
 Give exactly one of \code{factor} and \code{conditional}:
 \itemize{
 \item \code{factor} uses the same factor throughout: a function giving one factor
-per record, or, with \code{size} (or as a \code{\link[=batch]{batch()}}), one factor for each
-batch of \code{size} records.
+per record, or, with \code{size}, one factor for each batch of \code{size} records.
+\code{batched(x, e, size = 10)} and \code{batched(x, batch(e, size = 10))} are the
+same; \code{\link[=batch]{batch()}} is what a \code{conditional} function returns.
 \item \code{conditional} chooses each factor, and the size of its batch, from what
 has happened so far. Use it when the alternative is learned from the
 past, when the null for the next observation depends on the past (e.g.
@@ -83,31 +84,39 @@ check that.
 \section{Writing a conditional function}{
 
 \code{conditional} is called once for each batch (or each record, when it returns
-a plain factor), before any of that batch's observations are scored. It
-receives the batched process itself, from which it can read, when choosing
-batch \eqn{k}:
+a plain factor), before any of that batch's observations are scored. It is
+given the past of the batched process, from which it can read, when
+choosing batch \eqn{k}:
 \itemize{
 \item \code{\link[=outcomes]{outcomes()}}: the observations scored so far,
 \eqn{A_1, \dots, A_{n_{k-1}}}. Observations still waiting for their
 batch are never shown.
 \item \code{\link[=evidence]{evidence()}}: the product of the factors so far, \eqn{M_{n_{k-1}}}. Use
-\code{evidence(b, log = TRUE)} for its logarithm.
+\code{evidence(past, log = TRUE)} for its logarithm.
 \item \code{\link[=last_batch]{last_batch()}} and \code{\link[=batches]{batches()}}: the size, factor and stored \code{data} of the
-completed batches, so \code{last_batch(b)$size} is \eqn{s_{k-1}} and
-\code{last_batch(b)$factor} is \eqn{E_{k-1}}.
+completed batches, so \code{last_batch(past)$size} is \eqn{s_{k-1}} and
+\code{last_batch(past)$factor} is \eqn{E_{k-1}}.
 }
 
 It returns either a plain factor, for a single record, or a \code{\link[=batch]{batch()}}
 giving \eqn{E_k} and \eqn{s_k}, which fixes how many observations the
 next factor will be based on and can carry \code{data} forward to later calls.
-\code{\link[=next_batch]{next_batch()}} asks for this choice ahead of the data, for instance to find
-out how many observations to collect next.
+Outside the function, \code{\link[=next_batch]{next_batch()}} asks for this choice ahead of the
+data, for instance to find out how many observations to collect next.
 
-Read the past only through these functions. The value of any other process
-may already include observations beyond \eqn{n_{k-1}} when \code{conditional}
-is called, so reading one would let the choice depend on data it should
-not have seen. Note that \code{value(b)} is the latest factor, not the product:
-use \code{evidence(b)} for the product.
+What the function is given is the past, not the process. \code{value()},
+\code{n_obs()}, \code{\link[=n_pending]{n_pending()}} and \code{\link[=next_batch]{next_batch()}} are errors on it: the value of
+a batched process is its latest factor, not the product, and the others
+would tell the function about observations beyond \eqn{n_{k-1}}.
+
+For the same reason, do not read any other process inside the function.
+Its value may already include observations beyond \eqn{n_{k-1}} when
+\code{conditional} is called, and the choice would then depend on data it
+should not have seen.
+
+\code{evidence()} is the product of this process's own factors. It is the value
+of \code{product_process(b)}, but not of a product that multiplies in anything
+else as well.
 
 A conditional function that needs a threshold or an error rate, say to
 judge how much more data is needed, should take it from where the function
@@ -136,11 +145,11 @@ n_pending(b)
 # An urn holds 100 balls. H0: exactly 50 are red; the alternative says 60.
 # Each draw removes a ball, so both hypotheses give the next draw a
 # probability that depends on what has already been drawn.
-urn <- function(b, n_balls = 100, red_null = 50, red_alt = 60) {
-  past <- outcomes(b)
+urn <- function(past, n_balls = 100, red_null = 50, red_alt = 60) {
+  scored <- outcomes(past)
   # Chance the next ball is red, if the urn started with `red` red balls
   p_red <- function(red) {
-    min(max(red - sum(past), 0) / (n_balls - length(past)), 1)
+    min(max(red - sum(scored), 0) / (n_balls - length(scored)), 1)
   }
   p_null <- p_red(red_null)
   p_alt <- p_red(red_alt)
@@ -157,10 +166,10 @@ value(m)
 # Choosing the batch size as you go.
 # H0: a coin is fair. Score the flips in batches, with the alternative taken
 # from the flips so far, and small batches once the evidence is strong.
-adaptive <- function(b) {
-  past <- outcomes(b)
-  p_hat <- (sum(past) + 1) / (length(past) + 2)
-  size <- if (evidence(b) < 4) 20 else 5
+adaptive <- function(past) {
+  scored <- outcomes(past)
+  p_hat <- (sum(scored) + 1) / (length(scored) + 2)
+  size <- if (evidence(past) < 4) 20 else 5
   batch(
     function(x) dbinom(sum(x), size, p_hat) / dbinom(sum(x), size, 0.5),
     size = size,
