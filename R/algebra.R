@@ -195,7 +195,8 @@ observations <- S7::new_class("observations",
   parent = process,
   constructor = function(stream = NULL) {
     state <- new.env(parent = emptyenv())
-    state$records <- NULL
+    # The records received, as a stored path (see records.R)
+    store_clear(state)
     S7::new_object(
       S7::S7_object(),
       stream = stream,
@@ -209,14 +210,12 @@ observations <- S7::new_class("observations",
 #' @usage NULL
 S7::method(update, observations) <- function(object, new_x = NULL, ...) {
   new_x <- new_data(object, new_x)
-  if (n_records(new_x) > 0L) {
-    object@state$records <- bind_records(object@state$records, new_x)
-  }
+  store_append(object@state, new_x)
   invisible(object)
 }
 
 S7::method(reset, observations) <- function(object, ...) {
-  object@state$records <- NULL
+  store_clear(object@state)
   if (!is.null(object@stream)) {
     reset(object@stream)
   }
@@ -224,26 +223,31 @@ S7::method(reset, observations) <- function(object, ...) {
 }
 
 S7::method(n_obs, observations) <- function(process, ...) {
-  n_records(process@state$records)
+  process@state$t
 }
 
 S7::method(path, observations) <- function(process, log = FALSE, ...) {
-  records <- process@state$records
+  records <- store_all(process@state)
   if (is.null(records)) {
     return(numeric(0))
   }
   if (log) log(records) else records
 }
 
+S7::method(path_range, observations) <- function(process, from, to,
+                                                 log = FALSE, ...) {
+  records <- store_range(process@state, from, to)
+  if (log) log(records) else records
+}
+
 S7::method(initial, observations) <- function(process, log = FALSE, ...) NA
 
 S7::method(value, observations) <- function(process, n = 1L, ...) {
-  records <- process@state$records
-  total <- n_records(records)
+  total <- process@state$t
   if (total == 0L) {
     return(if (n == 1L) NA else numeric(0))
   }
-  take_records(records, seq.int(max(total - n + 1, 1), total))
+  store_range(process@state, max(total - n + 1, 1), total)
 }
 
 S7::method(print, observations) <- function(x, ...) {
@@ -255,24 +259,38 @@ S7::method(print, observations) <- function(x, ...) {
 
 # Processes worked out from other processes -----------------------------------
 
-# A process with no data of its own. `compute` turns the paths of its inputs
-# into its own path, and `start` turns their starting values into its own.
+# A process with no data of its own, worked out from the paths of its inputs
+# and kept up to date as described under "Incremental paths" in
+# base_classes.R. `start` turns the starting values of the inputs into its
+# own. Its values come from one of two functions:
+#
+# * `extend(carry, new, from, to)` gives the values for observations `from` to
+#   `to` only. `new` holds the values of each input for those observations,
+#   and `carry` is what the previous call returned as its `carry` (NULL for
+#   the first observations). It returns list(values =, carry =), and must not
+#   change anything itself: what it returns is stored only once it has
+#   returned. Before any data it is called with the (empty) paths of the
+#   inputs and `to = 0`, to give the empty path.
+# * `compute(paths)` turns the whole paths of the inputs into the whole path.
+#   It is called again whenever the inputs have changed.
 derived_process <- S7::new_class("derived_process",
   parent = process,
   properties = list(
     inputs = S7::class_list,
-    compute = S7::class_function,
+    extend = S7::new_union(NULL, S7::class_function),
+    compute = S7::new_union(NULL, S7::class_function),
     start = S7::class_function,
     # "inputs": predictable when every input is; "always": whatever they are
     predictable = S7::class_character
   )
 )
 
-derive <- function(inputs, compute, start, description,
+derive <- function(inputs, start, description, extend = NULL, compute = NULL,
                    predictable = "inputs") {
   derived_process(
     inputs = inputs,
     predictable = predictable,
+    extend = extend,
     compute = compute,
     start = start,
     stream = NULL,
@@ -296,20 +314,168 @@ S7::method(leaves, derived_process) <- function(process, ...) {
 }
 
 S7::method(n_obs, derived_process) <- function(process, ...) {
+  # Known already if the stored path is up to date
+  state <- process@state
+  if (identical(state$version, data_version$count)) {
+    return(state$t)
+  }
   # All the processes underneath share one clock, so any one of them will do
   n_obs(process@inputs[[1L]])
 }
 
-S7::method(path, derived_process) <- function(process, log = FALSE, ...) {
-  # Worked out once for each state of the data, however many routes lead here
-  # and however often it is asked for
+# Bring the stored path of a derived process up to date with its inputs.
+# Worked out once for each state of the data, however many routes lead here
+# and however often it is asked for.
+follow_inputs <- function(process) {
   state <- process@state
-  if (!identical(state$version, data_version$count)) {
-    shared_clock(process@inputs)
-    state$values <- process@compute(lapply(process@inputs, path))
-    state$version <- data_version$count
+  if (identical(state$version, data_version$count)) {
+    return(invisible(process))
   }
-  if (log) log(state$values) else state$values
+  inputs <- process@inputs
+  # Their epochs first: once an input is up to date, it knows its clock
+  seen <- lapply(inputs, input_epoch)
+  t <- as.integer(input_clock(inputs[[1L]]))
+  if (length(inputs) > 1L) {
+    t <- as.integer(same_clock(vapply(inputs, input_clock, numeric(1))))
+  }
+  reset_since <- !identical(state$resets, data_version$resets)
+  moved <- !identical(state$seen, seen)
+
+  extend <- process@extend
+  if (is.null(extend)) {
+    recompute_path(
+      state, inputs, process@compute, t, restart = reset_since, moved = moved
+    )
+  } else {
+    extend_path(
+      state, inputs, extend, t,
+      restart = reset_since || moved || t < state$t
+    )
+  }
+  state$seen <- seen
+  state$resets <- data_version$resets
+  state$version <- data_version$count
+  invisible(process)
+}
+
+# What follow_inputs() needs from an input: epoch(), n_obs() once it is up to
+# date, and path_range(). Most inputs are themselves derived processes, and
+# for those the answers are taken straight from their state, which saves the
+# cost of S7 dispatch on every link of the graph at every update.
+is_derived <- function(process) inherits(process, "seqan::derived_process")
+
+input_epoch <- function(process) {
+  if (is_derived(process)) {
+    follow_inputs(process)
+    attr(process, "state", exact = TRUE)$epoch
+  } else {
+    epoch(process)
+  }
+}
+
+input_clock <- function(process) {
+  if (is_derived(process)) {
+    attr(process, "state", exact = TRUE)$t
+  } else {
+    n_obs(process)
+  }
+}
+
+input_range <- function(process, from, to) {
+  if (is_derived(process)) {
+    store_range(attr(process, "state", exact = TRUE), from, to)
+  } else {
+    path_range(process, from = from, to = to)
+  }
+}
+
+# Add the values for the observations not yet covered, or for all of them
+# after a `restart`.
+extend_path <- function(state, inputs, extend, t, restart) {
+  from <- if (restart) 1L else state$t + 1L
+  if (t < from && !restart) {
+    return(invisible(state))
+  }
+  new <- if (t >= from) {
+    lapply(inputs, input_range, from = from, to = t)
+  } else {
+    lapply(inputs, path)
+  }
+  out <- extend(if (restart) NULL else state$carry, new, from, t)
+
+  # Nothing has been changed up to here
+  if (restart) {
+    store_clear(state)
+    state$carry <- NULL
+    state$epoch <- new_epoch()
+  }
+  if (t >= from) {
+    store_append(state, out$values)
+    state$carry <- out$carry
+  } else {
+    state$empty <- out$values
+  }
+  invisible(state)
+}
+
+# Work the whole path out again from the whole paths of the inputs. The epoch
+# moves only if the path no longer begins with the path there was before.
+recompute_path <- function(state, inputs, compute, t, restart, moved) {
+  if (!restart && !moved && identical(t, state$t)) {
+    # The inputs are exactly as they were
+    return(invisible(state))
+  }
+  values <- compute(lapply(inputs, path))
+
+  if (restart || is.null(state$epoch) ||
+        !begins_with(values, store_all(state), state$t)) {
+    state$epoch <- new_epoch()
+  }
+  if (t == 0L) {
+    store_clear(state)
+    state$empty <- values
+  } else {
+    store_set(state, values, t)
+  }
+  invisible(state)
+}
+
+# Do `values` begin with the `t` records of `before`, bit for bit?
+begins_with <- function(values, before, t) {
+  if (t == 0L) {
+    return(TRUE)
+  }
+  if (n_records(values) < t) {
+    return(FALSE)
+  }
+  if (n_records(values) > t) {
+    values <- take_records(values, seq_len(t))
+  }
+  # num.eq = FALSE: 0 and -0 differ, as they can in what is made from them
+  identical(values, before, num.eq = FALSE)
+}
+
+# The stored path of a derived process that is up to date.
+stored_path <- function(state) {
+  if (state$t == 0L) state$empty else store_all(state)
+}
+
+S7::method(epoch, derived_process) <- function(process, ...) {
+  follow_inputs(process)
+  process@state$epoch
+}
+
+S7::method(path, derived_process) <- function(process, log = FALSE, ...) {
+  follow_inputs(process)
+  values <- stored_path(process@state)
+  if (log) log(values) else values
+}
+
+S7::method(path_range, derived_process) <- function(process, from, to,
+                                                    log = FALSE, ...) {
+  follow_inputs(process)
+  values <- store_range(process@state, from, to)
+  if (log) log(values) else values
 }
 
 S7::method(initial, derived_process) <- function(process, log = FALSE, ...) {
@@ -363,39 +529,37 @@ combine <- function(f, ..., vectorised = FALSE) {
     stop("Provide at least one process to combine.", call. = FALSE)
   }
 
-  compute <- if (vectorised) {
-    function(paths) {
-      t <- n_records(paths[[1L]])
-      values <- do.call(f, paths)
-      if (length(values) != t) {
-        stop(
-          sprintf(
-            "`f` returned %d values for %d observations.",
-            length(values), t
-          ),
-          "\nWith `vectorised = TRUE` it must return one value per ",
-          "observation.",
-          call. = FALSE
-        )
-      }
-      values
+  compute <- function(paths) {
+    t <- n_records(paths[[1L]])
+    values <- do.call(f, paths)
+    if (length(values) != t) {
+      stop(
+        sprintf(
+          "`f` returned %d values for %d observations.",
+          length(values), t
+        ),
+        "\nWith `vectorised = TRUE` it must return one value per ",
+        "observation.",
+        call. = FALSE
+      )
     }
-  } else {
-    function(paths) {
-      t <- n_records(paths[[1L]])
-      values <- if (any(vapply(paths, is_tabular, logical(1)))) {
-        lapply(seq_len(t), function(i) {
-          do.call(f, lapply(paths, take_records, i))
-        })
-      } else {
-        .mapply(f, paths, NULL)
-      }
-      if (any(lengths(values) != 1L)) {
-        stop("`f` must return a single value at each observation.",
-             call. = FALSE)
-      }
-      if (t == 0L) numeric(0) else unlist(values)
+    values
+  }
+  # One call for each new observation: nothing is carried between them
+  extend <- function(carry, new, from, to) {
+    t_new <- to - from + 1L
+    values <- if (any(vapply(new, is_tabular, logical(1)))) {
+      lapply(seq_len(t_new), function(i) {
+        do.call(f, lapply(new, take_records, i))
+      })
+    } else {
+      .mapply(f, new, NULL)
     }
+    if (any(lengths(values) != 1L)) {
+      stop("`f` must return a single value at each observation.",
+           call. = FALSE)
+    }
+    list(values = if (t_new == 0L) numeric(0) else unlist(values))
   }
 
   start <- function(initials) {
@@ -403,8 +567,12 @@ combine <- function(f, ..., vectorised = FALSE) {
     if (length(value) == 1L) value else NA
   }
 
+  # A vectorised function may look at its whole input (a cumulative sum,
+  # say), so it is never given the new observations alone
   derive(
-    processes, compute, start,
+    processes, start,
+    extend = if (!vectorised) extend,
+    compute = if (vectorised) compute,
     description = sprintf("Combination of %d processes", length(processes))
   )
 }
@@ -455,18 +623,38 @@ S7::method(lag, process) <- function(x, k = 1L, ...) {
         k != trunc(k)) {
     stop("`k` must be a positive whole number.", call. = FALSE)
   }
-  compute <- function(paths) {
-    values <- paths[[1L]]
+  k <- as.integer(k)
+  # Carried: how many of the first `k` values (the starting value of `x`) are
+  # still to come, and the values of `x` not yet passed on, at most `k`
+  extend <- function(carry, new, from, to) {
+    values <- new[[1L]]
     check_vector_path(values, "lag()")
-    t <- length(values)
-    if (t == 0L) {
-      return(values)
+    t_new <- length(values)
+    if (t_new == 0L) {
+      return(list(values = values, carry = carry))
     }
-    c(rep(initial(x), min(k, t)), values[seq_len(max(t - k, 0L))])
+    if (is.null(carry)) {
+      carry <- list(n_start = k, held = NULL)
+    }
+    n_start <- min(carry$n_start, t_new)
+    held <- if (is.null(carry$held)) values else c(carry$held, values)
+    n_passed <- t_new - n_start
+    passed <- held[seq_len(n_passed)]
+    if (n_start > 0L) {
+      passed <- c(rep(initial(x), n_start), passed)
+    }
+    list(
+      values = passed,
+      carry = list(
+        n_start = carry$n_start - n_start,
+        held = held[n_passed + seq_len(length(held) - n_passed)]
+      )
+    )
   }
   derive(
-    list(x), compute,
+    list(x),
     start = function(initials) initials[[1L]],
+    extend = extend,
     description = paste0(x@description, ", lagged"),
     predictable = "always"
   )
@@ -480,19 +668,35 @@ running <- function(x, f, start) {
     stop("`f` must be a function.", call. = FALSE)
   }
   force(start)
-  compute <- function(paths) {
-    values <- paths[[1L]]
-    check_vector_path(values, "running()")
-    steps <- Reduce(f, as.list(values), accumulate = TRUE, start)[-1L]
+  # Carried: the summary after the last observation, exactly as `f` gave it
+  extend <- function(carry, new, from, to) {
+    values <- as.list(new[[1L]])
+    check_vector_path(new[[1L]], "running()")
+    before <- if (is.null(carry)) start else carry$last
+    steps <- vector("list", length(values))
+    last <- before
+    for (i in seq_along(values)) {
+      last <- f(last, values[[i]])
+      steps[i] <- list(last)
+    }
+    # As Reduce(accumulate = TRUE) does: the summaries, the one before them
+    # included, become a vector when each is a single value
+    if (all(lengths(c(list(before), steps)) == 1L)) {
+      steps <- unlist(c(list(before), steps), recursive = FALSE)[-1L]
+    }
     if (any(lengths(steps) != 1L)) {
       stop("`f` must return a single value at each observation.",
            call. = FALSE)
     }
-    if (length(steps) == 0L) numeric(0) else unlist(steps)
+    if (length(steps) == 0L) {
+      return(list(values = numeric(0), carry = carry))
+    }
+    list(values = unlist(steps), carry = list(last = last))
   }
   derive(
-    list(x), compute,
+    list(x),
     start = function(initials) start,
+    extend = extend,
     description = "Running summary"
   )
 }
@@ -527,8 +731,11 @@ check_components <- function(processes) {
 # The number of observations the components have seen, which must be the same
 # for all of them.
 shared_clock <- function(processes) {
-  lengths <- vapply(processes, n_obs, numeric(1))
-  if (length(unique(lengths)) > 1L) {
+  same_clock(vapply(processes, n_obs, numeric(1)))
+}
+
+same_clock <- function(lengths) {
+  if (length(lengths) > 1L && any(lengths != lengths[[1L]])) {
     stop(
       "The combined processes have seen different numbers of observations (",
       paste(lengths, collapse = ", "), ").\n",
@@ -540,11 +747,17 @@ shared_clock <- function(processes) {
 }
 
 # Paths of the components as columns of a matrix, one row per observation.
-# `keep` leaves out components whose paths are not needed.
+# `keep` leaves out components whose paths are not needed. With `from` and
+# `to`, only the rows for those observations.
 component_paths <- function(processes, log = FALSE,
-                            keep = rep(TRUE, length(processes))) {
+                            keep = rep(TRUE, length(processes)),
+                            from = NULL, to = NULL) {
   shared_clock(processes)
-  paths <- lapply(processes[keep], path, log = log)
+  paths <- if (is.null(from)) {
+    lapply(processes[keep], path, log = log)
+  } else {
+    lapply(processes[keep], path_range, from = from, to = to, log = log)
+  }
   matrix(
     unlist(paths, use.names = FALSE),
     ncol = sum(keep)
@@ -660,12 +873,47 @@ for (combined in list(min_process, mean_process)) {
     value_from_path(process, n = n, log = log)
   }
 
+  # Each value is made from the values of the components at the same
+  # observation, so nothing is stored but the epoch (see "Incremental paths"
+  # in base_classes.R), which moves when that of any component does
+  S7::method(epoch, combined) <- function(process, ...) {
+    state <- process@state
+    if (!identical(state$version, data_version$count)) {
+      seen <- lapply(process@processes, epoch)
+      if (is.null(state$epoch) || !identical(state$seen, seen)) {
+        state$epoch <- new_epoch()
+        state$seen <- seen
+      }
+      state$version <- data_version$count
+    }
+    state$epoch
+  }
+
+  S7::method(path, combined) <- function(process, log = FALSE, ...) {
+    combined_values(process, log = log)
+  }
+
+  S7::method(path_range, combined) <- function(process, from, to, log = FALSE,
+                                               ...) {
+    combined_values(process, log = log, from = from, to = to)
+  }
+
   S7::method(print, combined) <- function(x, ...) print_combined(x)
 }
 rm(combined)
 
-S7::method(path, min_process) <- function(process, log = FALSE, ...) {
-  paths <- component_paths(process@processes, log = log)
+# The values of a minimum or mean of processes, for the observations `from`
+# to `to` or for all of them.
+combined_values <- S7::new_generic(
+  "combined_values", "process",
+  function(process, log = FALSE, from = NULL, to = NULL) {
+    S7::S7_dispatch()
+  }
+)
+
+S7::method(combined_values, min_process) <- function(process, log = FALSE,
+                                                     from = NULL, to = NULL) {
+  paths <- component_paths(process@processes, log = log, from = from, to = to)
   if (nrow(paths) == 0L) numeric(0) else row_extreme(paths, pmin)
 }
 
@@ -673,19 +921,26 @@ S7::method(initial, min_process) <- function(process, log = FALSE, ...) {
   min(component_initials(process@processes, log = log))
 }
 
-S7::method(path, mean_process) <- function(process, log = FALSE, ...) {
+S7::method(combined_values, mean_process) <- function(process, log = FALSE,
+                                                      from = NULL,
+                                                      to = NULL) {
   processes <- process@processes
   # Components with no weight are fed, but their values are never needed
   keep <- process@weights > 0
   if (log) {
     # From the components' logs, so that large values do not overflow
-    paths <- component_paths(processes, log = TRUE, keep = keep)
+    paths <- component_paths(
+      processes, log = TRUE, keep = keep, from = from, to = to
+    )
     if (nrow(paths) == 0L) {
       return(numeric(0))
     }
     return(log_weighted_sum(paths, process@weights[keep]))
   }
-  weighted_sum(component_paths(processes, keep = keep), process@weights[keep])
+  weighted_sum(
+    component_paths(processes, keep = keep, from = from, to = to),
+    process@weights[keep]
+  )
 }
 
 S7::method(initial, mean_process) <- function(process, log = FALSE, ...) {

@@ -80,17 +80,72 @@ S7::method(initial, stopped) <- function(process, log = FALSE, ...) {
   initial(process@process, log = log)
 }
 
+# The observation at which the process stopped, or NA if it has not yet. Kept
+# up to date as described under "Incremental paths" in base_classes.R: the
+# state holds the stopping time (`time`) and how many observations the rule
+# has been tried on (`checked`), so that the rule is asked only about the
+# observations since, and not at all once it has fired. The values themselves
+# are not stored, but read from the process underneath.
+stopped_at <- function(process) {
+  state <- process@state
+  if (identical(state$version, data_version$count)) {
+    return(state$time)
+  }
+  inner <- process@process
+  seen <- epoch(inner)
+  t <- n_obs(inner)
+  restart <- !identical(state$resets, data_version$resets) ||
+    !identical(state$seen, seen) || t < state$checked
+  time <- if (restart) NA_integer_ else state$time
+  checked <- if (restart) 0L else state$checked
+  if (is.na(time) && (t > checked || restart)) {
+    time <- process@stopping_time@first(inner, checked + 1L)
+  }
+
+  # Nothing has been changed up to here
+  if (restart) {
+    state$epoch <- new_epoch()
+  }
+  state$time <- time
+  state$checked <- t
+  state$seen <- seen
+  state$resets <- data_version$resets
+  state$version <- data_version$count
+  time
+}
+
+S7::method(epoch, stopped) <- function(process, ...) {
+  stopped_at(process)
+  process@state$epoch
+}
+
 S7::method(path, stopped) <- function(process, log = FALSE, ...) {
+  time <- stopped_at(process)
   values <- path(process@process, log = log)
-  time <- process@stopping_time@first(process@process)
   if (!is.na(time) && time < length(values)) {
     values[time:length(values)] <- values[time]
   }
   values
 }
 
+S7::method(path_range, stopped) <- function(process, from, to, log = FALSE,
+                                            ...) {
+  time <- stopped_at(process)
+  inner <- process@process
+  if (is.na(time) || time >= to) {
+    return(path_range(inner, from, to, log = log))
+  }
+  values <- path_range(inner, from, to, log = log)
+  if (is_tabular(values)) {
+    return(take_records(path(process, log = log), from:to))
+  }
+  frozen <- max(time, from) - from + 1L
+  values[frozen:length(values)] <- path_range(inner, time, time, log = log)
+  values
+}
+
 S7::method(stopping_time, stopped) <- function(x, ...) {
-  as.integer(x@stopping_time@first(x@process))
+  as.integer(stopped_at(x))
 }
 
 # Whether the stopping time has passed is known from the earlier values
@@ -103,7 +158,7 @@ S7::method(value, stopped) <- function(process, n = 1L, log = FALSE, ...) {
 }
 
 S7::method(print, stopped) <- function(x, ...) {
-  time <- x@stopping_time@first(x@process)
+  time <- stopped_at(x)
   cat("Stopped process\n")
   cat("Process:", x@process@description, "\n")
   cat("Stopped when:", x@stopping_time@label, "\n")

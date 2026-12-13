@@ -485,23 +485,46 @@ summary_input <- function(x, stream) {
   list(process = NULL, stream = stream)
 }
 
-# Mean and population variance after each value (Welford's update).
-running_moments <- function(values) {
-  k <- length(values)
-  if (k == 0L) {
-    return(list(means = numeric(0), variances = numeric(0)))
-  }
-  counts <- seq_len(k)
-  means <- cumsum(values) / counts
-  growth <- (values - c(values[1L], means[-k])) * (values - means)
-  list(means = means, variances = cumsum(growth) / counts)
+# Running sums of `values`, continuing from the `total` so far (NULL at the
+# beginning).
+continue_sum <- function(total, values) {
+  if (is.null(total)) cumsum(values) else cumsum(c(total, values))[-1L]
 }
 
+# Mean and population variance after each value (Welford's update), continuing
+# from what was carried after the values before them: their number, sum and
+# mean, and the sum of squared deviations from the mean. NULL at the
+# beginning.
+running_moments <- function(values, carry = NULL) {
+  k <- length(values)
+  if (k == 0L) {
+    return(list(means = numeric(0), variances = numeric(0), carry = carry))
+  }
+  counts <- if (is.null(carry)) seq_len(k) else carry$t + seq_len(k)
+  sums <- continue_sum(carry$sum, values)
+  means <- sums / counts
+  before <- if (is.null(carry)) values[1L] else carry$mean
+  growth <- (values - c(before, means[-k])) * (values - means)
+  sum_squares <- continue_sum(carry$sum_squares, growth)
+  list(
+    means = means,
+    variances = sum_squares / counts,
+    carry = list(
+      t = counts[k], sum = sums[k], mean = means[k],
+      sum_squares = sum_squares[k]
+    )
+  )
+}
+
+# A summary of the process `x`. `summarise(carry, values, from)` gives the
+# summary after each of the new `values` of `x`, which are those from
+# observation `from` on, as list(values =, carry =). `carry` is what it
+# returned as `carry` for the values before them, NULL at the beginning.
 summarise_process <- function(x, summarise, start, description,
                               predictable = "inputs") {
   derive(
     list(x),
-    compute = function(paths) summarise(paths[[1L]]),
+    extend = function(carry, new, from, to) summarise(carry, new[[1L]], from),
     start = function(initials) start,
     description = description,
     predictable = predictable
@@ -518,7 +541,15 @@ running_sum <- function(x = NULL, stream = NULL) {
   }
   summarise_process(
     of,
-    function(values) cumsum(check_numeric_path(values, "running_sum()")),
+    # Carried: the sum so far
+    function(carry, values, from) {
+      check_numeric_path(values, "running_sum()")
+      sums <- continue_sum(carry$total, values)
+      if (length(sums) == 0L) {
+        return(list(values = sums, carry = carry))
+      }
+      list(values = sums, carry = list(total = sums[length(sums)]))
+    },
     start = 0, description = "Running sum"
   )
 }
@@ -532,8 +563,10 @@ running_mean <- function(x = NULL, stream = NULL) {
   }
   summarise_process(
     input$process,
-    function(values) {
-      running_moments(check_numeric_path(values, "running_mean()"))$means
+    function(carry, values, from) {
+      check_numeric_path(values, "running_mean()")
+      after <- running_moments(values, carry)
+      list(values = after$means, carry = after$carry)
     },
     start = NaN, description = "Running mean"
   )
@@ -548,8 +581,10 @@ running_variance <- function(x = NULL, stream = NULL) {
   }
   summarise_process(
     input$process,
-    function(values) {
-      running_moments(check_numeric_path(values, "running_variance()"))$variances
+    function(carry, values, from) {
+      check_numeric_path(values, "running_variance()")
+      after <- running_moments(values, carry)
+      list(values = after$variances, carry = after$carry)
     },
     start = NaN, description = "Running variance"
   )
@@ -567,22 +602,27 @@ remaining_mean <- function(x = NULL, pop_size, pop_mean, stream = NULL) {
   check_population(pop_size, pop_mean)
   summarise_process(
     input$process,
-    function(values) {
+    # Carried: the sum so far
+    function(carry, values, from) {
       check_numeric_path(values, "remaining_mean()")
-      t <- seq_along(values)
-      if (length(values) > pop_size) {
+      t <- seq.int(from, length.out = length(values))
+      if (from - 1L + length(values) > pop_size) {
         stop(
           sprintf(
             "There are %d observations, but the population holds only %d.",
-            length(values), pop_size
+            from - 1L + length(values), pop_size
           ),
           call. = FALSE
         )
       }
-      remaining <- (pop_size * pop_mean - cumsum(values)) / (pop_size - t)
+      sums <- continue_sum(carry$total, values)
+      remaining <- (pop_size * pop_mean - sums) / (pop_size - t)
       # Nothing is left once the whole population is sampled
       remaining[t == pop_size] <- NaN
-      remaining
+      if (length(sums) == 0L) {
+        return(list(values = remaining, carry = carry))
+      }
+      list(values = remaining, carry = list(total = sums[length(sums)]))
     },
     start = pop_mean,
     description = "Mean of the unsampled part of a finite population"
@@ -598,7 +638,9 @@ counter <- function(x = NULL, stream = NULL) {
   }
   summarise_process(
     input$process,
-    function(values) seq_len(n_records(values)),
+    function(carry, values, from) {
+      list(values = seq.int(from, length.out = n_records(values)))
+    },
     start = 0L, description = "Data point counter",
     # The count does not depend on what was observed
     predictable = "always"
@@ -607,3 +649,19 @@ counter <- function(x = NULL, stream = NULL) {
 
 # The count does not depend on what was observed
 S7::method(predictable, counter_leaf) <- function(process, ...) TRUE
+
+# The values before any data. Without these the default would give the
+# current value, which is not where the process started once it has data.
+S7::method(initial, counter_leaf) <- function(process, log = FALSE, ...) {
+  if (log) -Inf else 0L
+}
+
+for (summary_leaf in list(running_mean_leaf, running_variance_leaf)) {
+  S7::method(initial, summary_leaf) <- function(process, log = FALSE, ...) NaN
+}
+rm(summary_leaf)
+
+S7::method(initial, remaining_mean_leaf) <- function(process, log = FALSE,
+                                                     ...) {
+  if (log) log(process@pop_mean) else process@pop_mean
+}

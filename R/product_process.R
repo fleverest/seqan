@@ -154,6 +154,26 @@ S7::method(n_obs, product_process) <- function(process, ...) {
   n_obs(process@factor)
 }
 
+S7::method(path, product_process) <- function(process, log = FALSE, ...) {
+  follow_factor(process)
+  state <- process@state
+  log_values <- if (state$t == 0L) numeric(0) else store_all(state)
+  if (log) log_values else exp(log_values)
+}
+
+S7::method(path_range, product_process) <- function(process, from, to,
+                                                    log = FALSE, ...) {
+  follow_factor(process)
+  log_values <- store_range(process@state, from, to)
+  if (log) log_values else exp(log_values)
+}
+
+# See "Incremental paths" in base_classes.R
+S7::method(epoch, product_process) <- function(process, ...) {
+  follow_factor(process)
+  process@state$epoch
+}
+
 S7::method(leaves, product_process) <- function(process, ...) {
   leaves(process@factor)
 }
@@ -165,13 +185,8 @@ S7::method(predictable, product_process) <- function(process, ...) {
 
 is_batched <- function(x) S7::S7_inherits(x, batched)
 
-# The log of each factor. A batched process keeps these, and has already
-# checked them; for any other process they are the logs of its values.
-factor_log_path <- function(factor) {
-  if (is_batched(factor)) {
-    return(path(factor, log = TRUE))
-  }
-  factors <- path(factor)
+# The values of a factor process, checked for use as factors.
+check_factor_values <- function(factors) {
   if (is_tabular(factors) || !is.numeric(factors)) {
     stop("The factor process must take single numeric values.", call. = FALSE)
   }
@@ -181,12 +196,59 @@ factor_log_path <- function(factor) {
   if (any(factors < 0)) {
     stop("Factors must be non-negative.", call. = FALSE)
   }
-  log(factors)
+  invisible(factors)
 }
 
-S7::method(path, product_process) <- function(process, log = FALSE, ...) {
-  log_values <- accumulate(0, factor_log_path(process@factor))
-  if (log) log_values else exp(log_values)
+# The log of the factors for observations `from` to `to`. A batched process
+# keeps these, and has already checked them; for any other process they are
+# the logs of its values.
+log_factors <- function(factor, from, to) {
+  if (is_batched(factor)) {
+    return(path_range(factor, from, to, log = TRUE))
+  }
+  log(check_factor_values(input_range(factor, from, to)))
+}
+
+# Bring the product up to date with its factor process, as described under
+# "Incremental paths" in base_classes.R. The log of its path is a stored path
+# (records.R) in its state, and `log_total` carries the log of the product so
+# far, so that only the factors for the new observations are multiplied in.
+# An infinite total is absorbing, as in accumulate().
+follow_factor <- function(process) {
+  state <- process@state
+  if (identical(state$version, data_version$count)) {
+    return(invisible(process))
+  }
+  factor <- process@factor
+  seen <- input_epoch(factor)
+  t <- as.integer(input_clock(factor))
+  restart <- !identical(state$resets, data_version$resets) ||
+    !identical(state$seen, seen) || t < state$t
+  from <- if (restart) 1L else state$t + 1L
+
+  totals <- NULL
+  if (t >= from) {
+    totals <- accumulate(
+      if (restart) 0 else state$log_total, log_factors(factor, from, t)
+    )
+  } else if (restart && !is_batched(factor)) {
+    check_factor_values(path(factor))
+  }
+
+  # Nothing has been changed up to here
+  if (restart) {
+    store_clear(state)
+    state$log_total <- 0
+    state$epoch <- new_epoch()
+  }
+  if (!is.null(totals)) {
+    store_append(state, totals)
+    state$log_total <- totals[length(totals)]
+  }
+  state$seen <- seen
+  state$resets <- data_version$resets
+  state$version <- data_version$count
+  invisible(process)
 }
 
 S7::method(initial, product_process) <- function(process, log = FALSE, ...) {
@@ -200,6 +262,11 @@ S7::method(value, product_process) <- function(process, n = 1L, log = FALSE,
   # which is exact before any data too
   if (n == 1L && is_batched(process@factor)) {
     return(evidence(process@factor, log = log))
+  }
+  if (n == 1L) {
+    follow_factor(process)
+    log_value <- process@state$log_total
+    return(if (log) log_value else exp(log_value))
   }
   value_from_path(process, n = n, log = log)
 }
