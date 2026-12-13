@@ -18,7 +18,8 @@ NULL
 #' one updates both, and the original keeps moving after the stopping time.
 #' `n_obs()` counts every observation, including those after the stopping
 #' time. Arguments such as `log = TRUE` are understood by `value()` whenever
-#' they are by `process`.
+#' they are by `process`. `stopping_time()` of a stopped process is the
+#' observation at which it stopped, or `NA` if it has not yet.
 #'
 #' @param process A [process]
 #' @param stopping_time A [stopping_rule] giving the stopping time, such as
@@ -35,7 +36,7 @@ NULL
 #' set.seed(1)
 #' update(ep, new_x = rbinom(200, 1, 0.7))
 #'
-#' stopping_time(above(20), ep)
+#' stopping_time(frozen)
 #' value(ep)      # still moving
 #' value(frozen)  # the value at the stopping time
 #'
@@ -85,6 +86,10 @@ S7::method(path, stopped) <- function(process, log = FALSE, ...) {
     values[time:length(values)] <- values[time]
   }
   values
+}
+
+S7::method(stopping_time, stopped) <- function(x, ...) {
+  as.integer(x@stopping_time@first(x@process))
 }
 
 S7::method(value, stopped) <- function(process, n = 1L, log = FALSE, ...) {

@@ -253,12 +253,13 @@ S7::method(print, stopping_rule) <- function(x, ...) {
 #' Get a stopping time
 #'
 #' @description
-#' The observation at which a [sequential_test()] reached its decision, or at
-#' which a [stopping_rule] first fires on a process.
+#' The observation at which a [sequential_test()] reached its decision, at
+#' which a [stopped()] process stopped, or at which a [stopping_rule] first
+#' fires on a process.
 #'
-#' @param x A [sequential_test()] or a [stopping_rule]
+#' @param x A [sequential_test()], a [stopped()] process or a [stopping_rule]
 #' @param ... For a stopping rule, the [process] to apply it to:
-#'   `stopping_time(rule, process)`. Nothing for a test.
+#'   `stopping_time(rule, process)`. Nothing otherwise.
 #' @return Integer giving the number of observations processed at the stopping
 #'   time, or `NA` if it has not been reached yet
 #'
@@ -270,6 +271,7 @@ S7::method(print, stopping_rule) <- function(x, ...) {
 #'
 #' stopping_time(above(20), ep)
 #' stopping_time(sequential_test(ep, reject = above(20)))
+#' stopping_time(stopped(ep, stopping_time = above(20)))
 #'
 #' @export
 stopping_time <- S7::new_generic("stopping_time", "x", function(x, ...) {

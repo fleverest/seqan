@@ -5,7 +5,7 @@
 \alias{e_process}
 \title{Product process}
 \usage{
-product_process(factor = NULL, conditional = NULL, stream = NULL)
+product_process(factor = NULL, conditional = NULL, stream = NULL, x = NULL)
 }
 \arguments{
 \item{factor}{A function mapping a batch of records to their factors, one
@@ -19,6 +19,9 @@ section below.}
 
 \item{stream}{Optional \link{stream} to fetch data from; \code{NULL} to feed data
 directly with \code{update(ep, new_x = data)}}
+
+\item{x}{Optional \link{process} whose values are scored in place of data. Not
+with \code{stream}, nor with a \code{factor} that is a process.}
 }
 \description{
 The running product of one factor per record (or per batch of records).
@@ -92,6 +95,23 @@ martingale this way.
 
 Batches, \code{conditional} and the functions for inspecting them do not apply
 to a product of a factor process.
+}
+
+\section{Applying a factor to another process}{
+
+With \code{x}, the factor (or \code{conditional}) is applied to the values of the
+process \code{x} in place of data of its own. The values of \code{x} are scored
+exactly as data would be, so batches, \code{conditional} and the functions for
+inspecting them all work, and \code{\link[=outcomes]{outcomes()}} gives the values of \code{x} scored
+so far. \code{update()} passes the data down to the observations underneath
+\code{x}.
+
+Use this to give a batched or adaptive product the same recoded
+observations as other processes: for instance, each of several products
+applied to a different \code{\link[=combine]{combine()}} of one shared \code{\link[=observations]{observations()}}.
+
+For a plain function \code{f}, \code{product_process(f, x = x)} is the same process
+as \code{product_process(combine(f, x, vectorised = TRUE))}.
 }
 
 \section{Writing a conditional function}{
@@ -207,5 +227,23 @@ ep <- product_process(bet)
 set.seed(1)
 update(ep, new_x = rbinom(200, 1, 0.7))
 stopping_time(above(1 / 0.05), ep)
+
+# A batched factor applied to another process.
+# Votes for candidates 1, 2 and 3. Two products share the same votes, each
+# scoring its own recoding of them in batches of ten.
+votes <- observations()
+is_1 <- combine(\(v) as.numeric(v == 1), votes)
+is_2 <- combine(\(v) as.numeric(v == 2), votes)
+ten <- function(p1) {
+  batch(\(x) dbinom(sum(x), 10, p1) / dbinom(sum(x), 10, 1 / 3), size = 10)
+}
+ep_1 <- product_process(ten(0.5), x = is_1)
+ep_2 <- product_process(ten(0.5), x = is_2)
+
+set.seed(1)
+update(votes, new_x = sample(1:3, 45, replace = TRUE, prob = c(5, 3, 2)))
+value(ep_1)
+value(ep_2)
+n_pending(ep_1)
 
 }

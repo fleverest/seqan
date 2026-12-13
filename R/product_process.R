@@ -71,6 +71,21 @@ NULL
 #' Batches, `conditional` and the functions for inspecting them do not apply
 #' to a product of a factor process.
 #'
+#' @section Applying a factor to another process:
+#' With `x`, the factor (or `conditional`) is applied to the values of the
+#' process `x` in place of data of its own. The values of `x` are scored
+#' exactly as data would be, so batches, `conditional` and the functions for
+#' inspecting them all work, and [outcomes()] gives the values of `x` scored
+#' so far. `update()` passes the data down to the observations underneath
+#' `x`.
+#'
+#' Use this to give a batched or adaptive product the same recoded
+#' observations as other processes: for instance, each of several products
+#' applied to a different [combine()] of one shared [observations()].
+#'
+#' For a plain function `f`, `product_process(f, x = x)` is the same process
+#' as `product_process(combine(f, x, vectorised = TRUE))`.
+#'
 #' @section Writing a conditional function:
 #' `conditional` is called once for each batch (or each record, when it returns
 #' a plain factor), before any of that batch's observations are scored. It
@@ -101,6 +116,8 @@ NULL
 #'   [batch()]) to use next. See the sections below.
 #' @param stream Optional [stream] to fetch data from; `NULL` to feed data
 #'   directly with `update(ep, new_x = data)`
+#' @param x Optional [process] whose values are scored in place of data. Not
+#'   with `stream`, nor with a `factor` that is a process.
 #'
 #' @aliases e_process
 #'
@@ -194,14 +211,34 @@ NULL
 #' update(ep, new_x = rbinom(200, 1, 0.7))
 #' stopping_time(above(1 / 0.05), ep)
 #'
+#' # A batched factor applied to another process.
+#' # Votes for candidates 1, 2 and 3. Two products share the same votes, each
+#' # scoring its own recoding of them in batches of ten.
+#' votes <- observations()
+#' is_1 <- combine(\(v) as.numeric(v == 1), votes)
+#' is_2 <- combine(\(v) as.numeric(v == 2), votes)
+#' ten <- function(p1) {
+#'   batch(\(x) dbinom(sum(x), 10, p1) / dbinom(sum(x), 10, 1 / 3), size = 10)
+#' }
+#' ep_1 <- product_process(ten(0.5), x = is_1)
+#' ep_2 <- product_process(ten(0.5), x = is_2)
+#'
+#' set.seed(1)
+#' update(votes, new_x = sample(1:3, 45, replace = TRUE, prob = c(5, 3, 2)))
+#' value(ep_1)
+#' value(ep_2)
+#' n_pending(ep_1)
+#'
 #' @export
 product_process <- S7::new_class("product_process",
   parent = process,
   properties = list(
     factor = S7::new_union(NULL, S7::class_function, batch, process),
-    conditional = S7::new_union(NULL, S7::class_function)
+    conditional = S7::new_union(NULL, S7::class_function),
+    x = S7::new_union(NULL, process)
   ),
-  constructor = function(factor = NULL, conditional = NULL, stream = NULL) {
+  constructor = function(factor = NULL, conditional = NULL, stream = NULL,
+                         x = NULL) {
     if (is.null(factor) == is.null(conditional)) {
       stop("Provide exactly one of `factor` and `conditional`.")
     }
@@ -219,6 +256,23 @@ product_process <- S7::new_class("product_process",
     if (!is.null(conditional) && !is.function(conditional)) {
       stop("`conditional` must be a function.")
     }
+    if (!is.null(x)) {
+      if (!S7::S7_inherits(x, process)) {
+        stop("`x` must be a process.")
+      }
+      if (S7::S7_inherits(factor, process)) {
+        stop(
+          "A factor process already gives the factors themselves, so it ",
+          "cannot be applied to `x`. Use combine() to build it from `x`."
+        )
+      }
+      if (!is.null(stream)) {
+        stop(
+          "A product of the values of `x` takes its data from that process, ",
+          "so it cannot have a stream of its own."
+        )
+      }
+    }
 
     state <- new.env(parent = emptyenv())
     reset_product_state(state)
@@ -227,6 +281,7 @@ product_process <- S7::new_class("product_process",
       S7::S7_object(),
       factor = factor,
       conditional = conditional,
+      x = x,
       stream = stream,
       description = "Product process",
       state = state
@@ -393,17 +448,23 @@ current_batch <- function(process) {
 #' @rdname update.process
 #' @usage NULL
 S7::method(update, product_process) <- function(object, new_x = NULL, ...) {
-  if (has_factor_process(object)) {
+  if (has_factor_process(object) || has_input_process(object)) {
     return(update_leaves(object, new_x))
   }
-  state <- object@state
 
   new_x <- new_data(object, new_x)
   if (n_records(new_x) == 0L) {
     return(invisible(object))
   }
+  consume_or_restore(object, new_x)
 
-  # All or nothing: if anything fails part-way, put the state back as it was
+  invisible(object)
+}
+
+# Take in new records, all or nothing: if anything fails part-way, put the
+# state back as it was.
+consume_or_restore <- function(process, new_x) {
+  state <- process@state
   snapshot <- as.list.environment(state, all.names = TRUE)
   done <- FALSE
   on.exit(
@@ -412,10 +473,41 @@ S7::method(update, product_process) <- function(object, new_x = NULL, ...) {
       list2env(snapshot, envir = state)
     }
   )
-  consume(object, new_x)
+  consume(process, new_x)
   done <- TRUE
+  invisible(process)
+}
 
-  invisible(object)
+# Does the product score the values of another process, not data of its own?
+has_input_process <- function(x) !is.null(x@x)
+
+# Bring a product of the values of `x` up to date with `x`. The values not
+# yet seen are taken in exactly as new data would be. Nothing happens while
+# this is already under way, which is when `conditional` reads the process.
+catch_up <- function(process) {
+  state <- process@state
+  if (!has_input_process(process) || isTRUE(state$catching_up) ||
+        identical(state$version, data_version$count)) {
+    return(invisible(process))
+  }
+  state$catching_up <- TRUE
+  on.exit(state$catching_up <- FALSE)
+
+  if (!identical(state$resets, data_version$resets)) {
+    # Something was reset, so what `x` holds may not continue what was seen
+    reset_product_state(state)
+    state$catching_up <- TRUE
+    state$resets <- data_version$resets
+  }
+  values <- path(process@x)
+  n_values <- n_records(values)
+  if (n_values > state$n) {
+    consume_or_restore(
+      process, take_records(values, (state$n + 1L):n_values)
+    )
+  }
+  state$version <- data_version$count
+  invisible(process)
 }
 
 # Take in new records: all at once with a plain factor, otherwise one batch at
@@ -468,7 +560,7 @@ consume <- function(process, new_x) {
 }
 
 S7::method(reset, product_process) <- function(object, ...) {
-  if (has_factor_process(object)) {
+  if (has_factor_process(object) || has_input_process(object)) {
     return(reset_leaves(object))
   }
   reset_product_state(object@state)
@@ -485,6 +577,9 @@ S7::method(n_obs, product_process) <- function(process, ...) {
   if (has_factor_process(process)) {
     return(n_obs(process@factor))
   }
+  if (has_input_process(process)) {
+    return(n_obs(process@x))
+  }
   process@state$n
 }
 
@@ -492,13 +587,20 @@ S7::method(path, product_process) <- function(process, log = FALSE, ...) {
   log_values <- if (has_factor_process(process)) {
     factor_process_log_path(process@factor)
   } else {
+    catch_up(process)
     log_history(process@state)
   }
   if (log) log_values else exp(log_values)
 }
 
 S7::method(leaves, product_process) <- function(process, ...) {
-  if (has_factor_process(process)) leaves(process@factor) else list(process)
+  if (has_factor_process(process)) {
+    leaves(process@factor)
+  } else if (has_input_process(process)) {
+    leaves(process@x)
+  } else {
+    list(process)
+  }
 }
 
 # Is the factor itself a process, with the product worked out from its path?
@@ -529,6 +631,7 @@ S7::method(value, product_process) <- function(process, n = 1L, log = FALSE,
   # On the natural scale by default, so the product starts at 1. The current
   # value comes from the running total, which is exact before any data too.
   if (n == 1L && !has_factor_process(process)) {
+    catch_up(process)
     log_value <- process@state$log_value
     return(if (log) log_value else exp(log_value))
   }
@@ -543,7 +646,11 @@ S7::method(print, product_process) <- function(x, ...) {
     cat("Factor:", x@factor@description, "\n")
     return(invisible(x))
   }
-  cat("Stream attached:", if (is.null(x@stream)) "No" else "Yes", "\n")
+  if (has_input_process(x)) {
+    cat("Applied to:", x@x@description, "\n")
+  } else {
+    cat("Stream attached:", if (is.null(x@stream)) "No" else "Yes", "\n")
+  }
   if (n_pending(x) > 0L) {
     cat("Observations waiting for their batch:", n_pending(x), "\n")
   }
@@ -554,6 +661,7 @@ check_product_process <- function(process) {
   if (!S7::S7_inherits(process, product_process)) {
     stop("`process` must be a product_process.", call. = FALSE)
   }
+  catch_up(process)
   invisible(process)
 }
 

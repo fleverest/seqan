@@ -30,7 +30,8 @@ The stopped process is a view of \code{process}, not a copy. Updating either
 one updates both, and the original keeps moving after the stopping time.
 \code{n_obs()} counts every observation, including those after the stopping
 time. Arguments such as \code{log = TRUE} are understood by \code{value()} whenever
-they are by \code{process}.
+they are by \code{process}. \code{stopping_time()} of a stopped process is the
+observation at which it stopped, or \code{NA} if it has not yet.
 }
 \examples{
 # H0: a coin is fair, against heads having probability 0.7
@@ -41,7 +42,7 @@ frozen <- stopped(ep, stopping_time = above(20))
 set.seed(1)
 update(ep, new_x = rbinom(200, 1, 0.7))
 
-stopping_time(above(20), ep)
+stopping_time(frozen)
 value(ep)      # still moving
 value(frozen)  # the value at the stopping time
 
