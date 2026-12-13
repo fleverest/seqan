@@ -24,7 +24,9 @@ last_batch(process)
 next_batch(process)
 }
 \arguments{
-\item{process}{A \code{\link[=batched]{batched()}} process, or a \code{\link[=product_process]{product_process()}} of one.}
+\item{process}{A \code{\link[=batched]{batched()}} process, or a \code{\link[=product_process]{product_process()}} of one.
+Inside a \code{conditional} function, the past it is given, for \code{outcomes()},
+\code{evidence()}, \code{batches()} and \code{last_batch()}.}
 
 \item{log}{For \code{evidence()}: if \code{TRUE}, the log of the product.}
 }
@@ -44,16 +46,16 @@ batch has completed.
 }
 }
 \description{
-What a \code{\link[=batched]{batched()}} process has seen and done so far. These are mainly for
-use inside a \code{conditional} function, which chooses the next factor from
-them.
+What a \code{\link[=batched]{batched()}} process has seen and done so far. The first four are
+also what a \code{conditional} function reads the past with, to choose the next
+factor.
 \itemize{
 \item \code{outcomes()}: the observations scored so far.
 \item \code{evidence()}: the product of the factors so far.
-\item \code{n_pending()}: how many observations are waiting for their batch to be
-completed.
 \item \code{batches()}: the completed batches.
 \item \code{last_batch()}: the most recently completed batch.
+\item \code{n_pending()}: how many observations are waiting for their batch to be
+completed.
 \item \code{next_batch()}: the batch that will be scored next.
 }
 }
