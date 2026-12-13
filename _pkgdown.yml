@@ -24,6 +24,7 @@ reference:
   contents:
   - lag.process
   - process_arithmetic
+  - rebalanced
   - predictable
 - title: Products and batches
   desc: Running products of factors, such as e-processes.
