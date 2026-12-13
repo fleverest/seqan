@@ -13,12 +13,18 @@ library(seqan)
 
 # Mermaid draws whatever is in an element of class "mermaid"
 show_diagram <- function(x, ...) {
-  cat(
-    '<pre class="mermaid" style="background: none; border: none; text-align: center;">',
-    as_mermaid(x, ...), "</pre>", sep = "\n"
-  )
+  cat('<pre class="mermaid">', as_mermaid(x, ...), "</pre>", sep = "\n")
 }
 ```
+
+<style>
+pre.mermaid {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  text-align: center;
+}
+</style>
 
 <script type="module">
 import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
@@ -32,14 +38,16 @@ test rejects when the product gets large.
 
 seqan lets you write a test that way: as a handful of processes, each built
 from the ones before it. This vignette introduces the building blocks, then
-uses them twice:
+uses them three times:
 
 1. to build the ALPHA martingale, a test for the mean of a finite population
-   sampled without replacement, and
+   sampled without replacement,
 2. to build a risk-limiting audit of a three-candidate plurality election out
-   of two ALPHA martingales.
+   of two ALPHA martingales, and
+3. to check that a candidate did not come last, by sharing wealth between
+   two ALPHA martingales.
 
-In both cases a diagram of the processes is shown next to the code, and the
+In each case a diagram of the processes is shown next to the code, and the
 two have the same shape. The diagrams are drawn from the processes themselves
 by `as_mermaid()`; seeing them needs an internet connection, to load
 [Mermaid](https://mermaid.js.org).
@@ -552,6 +560,88 @@ entered <- election[1:400]
 update(audit)       # fetches the 200 new ones
 decision(audit)
 ```
+
+## A candidate who did not come last
+
+The plurality audit needed *every* pairwise null rejected, and took a
+minimum. Some audits need the opposite. Suppose the claim is only that
+candidate 2 did not come last, as when checking that a candidate was not the
+one eliminated in a round of an instant-runoff count. Candidate 2 did not
+come last if they beat candidate 1 *or* beat candidate 3, so the null to
+reject is that *both* pairwise nulls hold at once: candidate 2 has no more
+votes than either of the others.
+
+With $M^{(l)}$ the ALPHA martingale for "candidate 2 beat candidate $l$",
+with factors $F^{(l)}$, the audit shares its wealth between the two bets
+before each ballot, in proportions $w^{(l)}_{t-1}$ decided from the ballots
+so far:
+
+$$B_t = \prod_{i \le t} \sum_l w^{(l)}_{i-1} F^{(l)}_i, \qquad
+\tau = \min\{t : B_t \ge 1/\alpha\}.$$
+
+```{r, echo = FALSE, results = "asis"}
+local({
+  ballots <- observations()
+  marts <- lapply(c(1, 3), function(other) {
+    seqan::alpha_mart(combine(assorter(2, other), ballots), N = 10000, eta0 = 0.55)
+  })
+  show_diagram(sequential_test(rebalanced(marts, weights = \(m) m^2), reject = above(20)))
+})
+```
+
+The shape is the plurality audit's with two changes: `rebalanced()` stands
+where `min_process()` did, and there is no `stopped()`, because nothing waits
+for each martingale to reject on its own.
+
+### The code
+
+```{r}
+ballots <- observations()
+
+# One martingale for each other candidate. Nobody knows in advance which of
+# them candidate 2 beat, so both start from the same modest guess.
+marts <- lapply(c(1, 3), function(other) {
+  scores <- combine(assorter(winner = 2, loser = other), ballots)
+  alpha_mart(scores, eta0 = 0.55, N = N)
+})
+
+# Before each ballot, share the wealth in proportion to the square of each
+# martingale's value so far
+not_last <- sequential_test(
+  rebalanced(marts, weights = \(m) m^2),
+  reject = above(1 / alpha)
+)
+```
+
+In the election above candidate 2 lost to candidate 1 and beat candidate 3,
+so one of the two bets is a losing one:
+
+```{r}
+update(not_last, new_x = election[1:1000])
+
+decision(not_last)
+stopping_time(not_last)
+
+# Where each martingale stood on its own at that point
+vapply(marts, \(m) value(m, Inf)[stopping_time(not_last)], numeric(1))
+
+# When the winning bet would have rejected by itself
+stopping_time(above(1 / alpha), marts[[2]])
+```
+
+The martingale against candidate 1 lost money and the one against candidate 3
+grew. The weights follow how each has done, so the wealth moved to the bet
+that was winning, and the audit stopped soon after that martingale would have
+on its own, without having been told which one to back.
+
+**Why sharing is allowed here.** If the null is true then *both* pairwise
+nulls are true, so every factor of both martingales is expected to pay 1 or
+less, and so is any mixture of them whose weights were fixed before the
+ballot was seen. `rebalanced()` hands the rule each martingale's value from
+*before* each ballot, which is what keeps the weights honest. It would not be
+valid for the plurality audit: there only one of the nulls need be true, and
+the other martingale is free to grow. See `?rebalanced` for other weight
+rules, and `vignette("notation")` for the mathematics.
 
 ## Things to know
 
