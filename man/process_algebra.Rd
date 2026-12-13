@@ -5,6 +5,8 @@
 \alias{observations}
 \alias{combine}
 \alias{running}
+\alias{min_process}
+\alias{mean_process}
 \title{Build processes from other processes}
 \usage{
 observations(stream = NULL)
@@ -12,6 +14,10 @@ observations(stream = NULL)
 combine(f, ..., vectorised = FALSE)
 
 running(x, f, start)
+
+min_process(...)
+
+mean_process(..., weights = NULL)
 }
 \arguments{
 \item{stream}{Optional \link{stream} to fetch data from; \code{NULL} to feed data
@@ -21,7 +27,8 @@ directly with \code{update(process, new_x = data)}}
 their whole paths, with \code{vectorised = TRUE}). For \code{running()}, a function
 of the summary so far and the new value, returning the new summary.}
 
-\item{...}{The processes to combine, or a single list of them.}
+\item{...}{The processes to combine, or a single list of them. At least
+two for \code{min_process()} and \code{mean_process()}.}
 
 \item{vectorised}{Whether \code{f} takes whole paths and returns one value per
 observation.}
@@ -29,12 +36,15 @@ observation.}
 \item{x}{A \link{process}.}
 
 \item{start}{The value of the summary before any data.}
+
+\item{weights}{For \code{mean_process()}, one non-negative weight per process,
+summing to 1. Equal weights by default.}
 }
 \value{
 A \link{process}.
 }
 \description{
-Four small operations for making a process out of others. Together with
+Operations for making a process out of others. Together with
 the running summaries (\code{\link[=running_sum]{running_sum()}}, \code{\link[=running_mean]{running_mean()}},
 \code{\link[=remaining_mean]{remaining_mean()}}, \code{\link[=counter]{counter()}}) and \code{\link[=product_process]{product_process()}}, they are enough
 to write most sequential tests as a short formula.
@@ -48,6 +58,9 @@ from then on it is one observation behind.
 moment, observation by observation.
 \item \code{running()}: a running summary you define, by saying how the summary
 changes with each new value.
+\item \code{min_process()} and \code{mean_process()}: the minimum, or a mean with fixed
+weights, of several processes after each observation. They are
+\code{combine()} for the two cases that matter most for tests.
 }
 }
 \details{
@@ -72,6 +85,58 @@ needs a vectorised function (\code{pmin}, not \code{min}).
 The processes given to \code{combine()} are passed to \code{f} in order, or by name
 if they are named.
 }
+\section{Minimum and mean of e-processes}{
+
+The main use of \code{min_process()} and \code{mean_process()} is combining e-processes for several null hypotheses:
+\itemize{
+\item \strong{\code{min_process()}, for intersection-union tests.} If each component is
+an e-process for its own null hypothesis, the minimum is an e-process for
+the \emph{union} of those nulls: whichever null is true, the minimum is no
+larger than that null's e-process. Rejecting when the minimum reaches
+\code{1 / alpha} is a level \code{alpha} test that rejects only when every
+component null is rejected.
+\item \strong{\code{mean_process()}, for union-intersection tests.} If every component is
+an e-process under the \emph{intersection} of the nulls (all of them true at
+once), so is their mean with fixed weights. Rejecting when it reaches
+\code{1 / alpha} is a level \code{alpha} test of the intersection, which can reject
+on the strength of a single component.
+}
+
+As elsewhere, seqan only does the arithmetic: whether the result is an
+e-process depends on whether the components are.
+
+For an intersection-union test, take the minimum of the \emph{stopped}
+e-processes, each frozen when it first reaches \code{1 / alpha}:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{reached <- above(1 / alpha)
+min_process(
+  stopped(ep1, stopping_time = reached),
+  stopped(ep2, stopping_time = reached)
+)
+}\if{html}{\out{</div>}}
+
+The plain minimum reaches \code{1 / alpha} only if every component is above it
+at the same moment. The minimum of the stopped processes reaches it once
+every component has been above it at some point, which happens at least as
+often, and it is still an e-process because a stopped e-process is one.
+
+The weights of \code{mean_process()} must be fixed in advance. Choosing them
+from the data seen so far is not valid: weights that follow whichever
+component is currently largest would give the running maximum, which is not
+an e-process. Weights that adapt are a different construction, in which
+the wealth is rebalanced between the components before each observation.
+That is valid only when every component is a product of e-variables, not
+for e-processes in general, and seqan does not offer it yet.
+
+The components share one clock. \code{update()} on the combined process passes
+the same data to every process underneath, each of which receives it once,
+even if it appears in several components. Each component must have seen the
+same number of observations whenever a value is asked for, so do not update
+some components on their own.
+
+\code{value()} of either accepts \code{log = TRUE}.
+}
+
 \examples{
 x <- observations()
 total <- running_sum(x)
@@ -93,5 +158,34 @@ value(recent, Inf)
 reset(both)
 value(before)
 value(recent)
+
+# Two e-processes for two nulls about the same coin flips.
+# H0a: p = 0.5 and H0b: p = 0.55, each against p = 0.7.
+against <- function(p0) {
+  function(x) ifelse(x == 1, 0.7 / p0, 0.3 / (1 - p0))
+}
+ep_a <- product_process(against(0.5))
+ep_b <- product_process(against(0.55))
+
+# Intersection-union test: reject "p is 0.5 or 0.55" at level 0.05
+reached <- above(1 / 0.05)
+both <- min_process(
+  stopped(ep_a, stopping_time = reached),
+  stopped(ep_b, stopping_time = reached)
+)
+iut <- sequential_test(both, reject = reached)
+
+set.seed(1)
+update(iut, new_x = rbinom(300, 1, 0.7))
+stopping_time(reached, ep_a)
+stopping_time(reached, ep_b)
+stopping_time(iut)  # once both have been reached
+
+# Averaging two bets against the single null p = 0.5
+bold <- product_process(function(x) ifelse(x == 1, 1.8, 0.2))
+timid <- product_process(function(x) ifelse(x == 1, 1.2, 0.8))
+hedged <- mean_process(bold, timid, weights = c(0.25, 0.75))
+update(hedged, new_x = rbinom(50, 1, 0.7))
+value(hedged)
 
 }

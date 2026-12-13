@@ -4,7 +4,7 @@ NULL
 #' Build processes from other processes
 #'
 #' @description
-#' Four small operations for making a process out of others. Together with
+#' Operations for making a process out of others. Together with
 #' the running summaries ([running_sum()], [running_mean()],
 #' [remaining_mean()], [counter()]) and [product_process()], they are enough
 #' to write most sequential tests as a short formula.
@@ -18,6 +18,9 @@ NULL
 #'   moment, observation by observation.
 #' - `running()`: a running summary you define, by saying how the summary
 #'   changes with each new value.
+#' - `min_process()` and `mean_process()`: the minimum, or a mean with fixed
+#'   weights, of several processes after each observation. They are
+#'   `combine()` for the two cases that matter most for tests.
 #'
 #' @details
 #' A process built this way keeps no data of its own. Its values are worked
@@ -41,12 +44,65 @@ NULL
 #' The processes given to `combine()` are passed to `f` in order, or by name
 #' if they are named.
 #'
+#' @section Minimum and mean of e-processes:
+#' The main use of `min_process()` and `mean_process()` is combining e-processes for several null hypotheses:
+#'
+#' - **`min_process()`, for intersection-union tests.** If each component is
+#'   an e-process for its own null hypothesis, the minimum is an e-process for
+#'   the *union* of those nulls: whichever null is true, the minimum is no
+#'   larger than that null's e-process. Rejecting when the minimum reaches
+#'   `1 / alpha` is a level `alpha` test that rejects only when every
+#'   component null is rejected.
+#' - **`mean_process()`, for union-intersection tests.** If every component is
+#'   an e-process under the *intersection* of the nulls (all of them true at
+#'   once), so is their mean with fixed weights. Rejecting when it reaches
+#'   `1 / alpha` is a level `alpha` test of the intersection, which can reject
+#'   on the strength of a single component.
+#'
+#' As elsewhere, seqan only does the arithmetic: whether the result is an
+#' e-process depends on whether the components are.
+#'
+#' For an intersection-union test, take the minimum of the *stopped*
+#' e-processes, each frozen when it first reaches `1 / alpha`:
+#'
+#' ```
+#' reached <- above(1 / alpha)
+#' min_process(
+#'   stopped(ep1, stopping_time = reached),
+#'   stopped(ep2, stopping_time = reached)
+#' )
+#' ```
+#'
+#' The plain minimum reaches `1 / alpha` only if every component is above it
+#' at the same moment. The minimum of the stopped processes reaches it once
+#' every component has been above it at some point, which happens at least as
+#' often, and it is still an e-process because a stopped e-process is one.
+#'
+#' The weights of `mean_process()` must be fixed in advance. Choosing them
+#' from the data seen so far is not valid: weights that follow whichever
+#' component is currently largest would give the running maximum, which is not
+#' an e-process. Weights that adapt are a different construction, in which
+#' the wealth is rebalanced between the components before each observation.
+#' That is valid only when every component is a product of e-variables, not
+#' for e-processes in general, and seqan does not offer it yet.
+#'
+#' The components share one clock. `update()` on the combined process passes
+#' the same data to every process underneath, each of which receives it once,
+#' even if it appears in several components. Each component must have seen the
+#' same number of observations whenever a value is asked for, so do not update
+#' some components on their own.
+#'
+#' `value()` of either accepts `log = TRUE`.
+#'
 #' @param stream Optional [stream] to fetch data from; `NULL` to feed data
 #'   directly with `update(process, new_x = data)`
 #' @param f For `combine()`, a function of one value from each process (or of
 #'   their whole paths, with `vectorised = TRUE`). For `running()`, a function
 #'   of the summary so far and the new value, returning the new summary.
-#' @param ... The processes to combine, or a single list of them.
+#' @param ... The processes to combine, or a single list of them. At least
+#'   two for `min_process()` and `mean_process()`.
+#' @param weights For `mean_process()`, one non-negative weight per process,
+#'   summing to 1. Equal weights by default.
 #' @param vectorised Whether `f` takes whole paths and returns one value per
 #'   observation.
 #' @param x A [process].
@@ -75,6 +131,35 @@ NULL
 #' reset(both)
 #' value(before)
 #' value(recent)
+#'
+#' # Two e-processes for two nulls about the same coin flips.
+#' # H0a: p = 0.5 and H0b: p = 0.55, each against p = 0.7.
+#' against <- function(p0) {
+#'   function(x) ifelse(x == 1, 0.7 / p0, 0.3 / (1 - p0))
+#' }
+#' ep_a <- product_process(against(0.5))
+#' ep_b <- product_process(against(0.55))
+#'
+#' # Intersection-union test: reject "p is 0.5 or 0.55" at level 0.05
+#' reached <- above(1 / 0.05)
+#' both <- min_process(
+#'   stopped(ep_a, stopping_time = reached),
+#'   stopped(ep_b, stopping_time = reached)
+#' )
+#' iut <- sequential_test(both, reject = reached)
+#'
+#' set.seed(1)
+#' update(iut, new_x = rbinom(300, 1, 0.7))
+#' stopping_time(reached, ep_a)
+#' stopping_time(reached, ep_b)
+#' stopping_time(iut)  # once both have been reached
+#'
+#' # Averaging two bets against the single null p = 0.5
+#' bold <- product_process(function(x) ifelse(x == 1, 1.8, 0.2))
+#' timid <- product_process(function(x) ifelse(x == 1, 1.2, 0.8))
+#' hedged <- mean_process(bold, timid, weights = c(0.25, 0.75))
+#' update(hedged, new_x = rbinom(50, 1, 0.7))
+#' value(hedged)
 #'
 #' @name process_algebra
 NULL
@@ -400,101 +485,6 @@ running <- function(x, f, start) {
 
 # Minimum and weighted mean of several processes ------------------------------
 
-#' Combine processes: minimum and weighted mean
-#'
-#' @description
-#' Processes whose value is the minimum, or a fixed weighted mean, of the
-#' values of several other processes after each observation.
-#'
-#' Their main use is combining e-processes for several null hypotheses:
-#'
-#' - **`min_process()`, for intersection-union tests.** If each component is
-#'   an e-process for its own null hypothesis, the minimum is an e-process for
-#'   the *union* of those nulls: whichever null is true, the minimum is no
-#'   larger than that null's e-process. Rejecting when the minimum reaches
-#'   `1 / alpha` is a level `alpha` test that rejects only when every
-#'   component null is rejected.
-#' - **`mean_process()`, for union-intersection tests.** If every component is
-#'   an e-process under the *intersection* of the nulls (all of them true at
-#'   once), so is their mean with fixed weights. Rejecting when it reaches
-#'   `1 / alpha` is a level `alpha` test of the intersection, which can reject
-#'   on the strength of a single component.
-#'
-#' As elsewhere, seqan only does the arithmetic: whether the result is an
-#' e-process depends on whether the components are.
-#'
-#' @details
-#' For an intersection-union test, take the minimum of the *stopped*
-#' e-processes, each frozen when it first reaches `1 / alpha`:
-#'
-#' ```
-#' reached <- above(1 / alpha)
-#' min_process(
-#'   stopped(ep1, stopping_time = reached),
-#'   stopped(ep2, stopping_time = reached)
-#' )
-#' ```
-#'
-#' The plain minimum reaches `1 / alpha` only if every component is above it
-#' at the same moment. The minimum of the stopped processes reaches it once
-#' every component has been above it at some point, which happens at least as
-#' often, and it is still an e-process because a stopped e-process is one.
-#'
-#' The weights of `mean_process()` must be fixed in advance. Choosing them
-#' from the data seen so far is not valid: weights that follow whichever
-#' component is currently largest would give the running maximum, which is not
-#' an e-process. Weights that adapt are a different construction, in which
-#' the wealth is rebalanced between the components before each observation.
-#' That is valid only when every component is a product of e-variables, not
-#' for e-processes in general, and seqan does not offer it yet.
-#'
-#' The components share one clock. `update()` on the combined process passes
-#' the same data to every process underneath, each of which receives it once,
-#' even if it appears in several components. Each component must have seen the
-#' same number of observations whenever a value is asked for, so do not update
-#' some components on their own.
-#'
-#' `value()` accepts `log = TRUE`.
-#'
-#' @param ... Two or more [process] objects, or a single list of them
-#' @param weights For `mean_process()`, one non-negative weight per component,
-#'   summing to 1. Equal weights by default.
-#'
-#' @return A process.
-#'
-#' @examples
-#' # Two e-processes for two nulls about the same coin flips.
-#' # H0a: p = 0.5 and H0b: p = 0.55, each against p = 0.7.
-#' against <- function(p0) {
-#'   function(x) ifelse(x == 1, 0.7 / p0, 0.3 / (1 - p0))
-#' }
-#' ep_a <- product_process(against(0.5))
-#' ep_b <- product_process(against(0.55))
-#'
-#' # Intersection-union test: reject "p is 0.5 or 0.55" at level 0.05
-#' reached <- above(1 / 0.05)
-#' both <- min_process(
-#'   stopped(ep_a, stopping_time = reached),
-#'   stopped(ep_b, stopping_time = reached)
-#' )
-#' iut <- sequential_test(both, reject = reached)
-#'
-#' set.seed(1)
-#' update(iut, new_x = rbinom(300, 1, 0.7))
-#' stopping_time(reached, ep_a)
-#' stopping_time(reached, ep_b)
-#' stopping_time(iut)  # once both have been reached
-#'
-#' # Averaging two bets against the single null p = 0.5
-#' bold <- product_process(function(x) ifelse(x == 1, 1.8, 0.2))
-#' timid <- product_process(function(x) ifelse(x == 1, 1.2, 0.8))
-#' hedged <- mean_process(bold, timid, weights = c(0.25, 0.75))
-#' update(hedged, new_x = rbinom(50, 1, 0.7))
-#' value(hedged)
-#'
-#' @name combine_processes
-NULL
-
 # The components given as `...`, or as a single list.
 component_list <- function(...) {
   processes <- list(...)
@@ -550,7 +540,7 @@ describe_components <- function(what, processes) {
   sprintf("%s of %d processes", what, length(processes))
 }
 
-#' @rdname combine_processes
+#' @rdname process_algebra
 #' @export
 min_process <- S7::new_class("min_process",
   parent = process,
@@ -568,7 +558,7 @@ min_process <- S7::new_class("min_process",
   }
 )
 
-#' @rdname combine_processes
+#' @rdname process_algebra
 #' @export
 mean_process <- S7::new_class("mean_process",
   parent = process,
