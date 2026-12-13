@@ -343,9 +343,16 @@ test_that("min_process and mean_process take a list", {
 
 # --- ALPHA and a plurality audit, as in the vignette ---------------------------
 
-shrink_trunc <- function(total, seen, m, eta0, d = 100, u = 1, eps = 1e-6) {
-  eta <- (d * eta0 + total) / (d + seen)
-  pmin(pmax(eta, m + eps), u * (1 - eps))
+# Stark's shrink-trunc estimator, as in SHANGRLA
+shrink_trunc <- function(total, seen, var, m, eta0, mu = 1 / 2, u = 1,
+                         c = (eta0 - mu) / 2 - .Machine$double.eps,
+                         d = 100, f = 0, minsd = 1e-6) {
+  eps <- .Machine$double.eps
+  if (u - c < mu + c) c <- (u - c) / 2
+  sd <- ifelse(seen < 2, 1, pmax(sqrt(var), minsd))
+  eta <- ((d * eta0 + total) / (d + seen) + u * f / sd) / (1 + f / sd)
+  tol <- c / sqrt(d + seen)
+  pmin(pmax(eta, m * (1 + eps) + tol), u * (1 - eps) - tol)
 }
 
 alpha_term <- function(x, m, eta, u = 1) {
@@ -359,11 +366,14 @@ alpha_mart <- function(x, N, mu = 1 / 2, u = 1, estim_mean = shrink_trunc,
                        ...) {
   total <- lag(running_sum(x))
   seen <- lag(counter(x))
+  var <- lag(running_variance(x))
   m <- lag(remaining_mean(x, pop_size = N, pop_mean = mu))
 
   eta <- combine(
-    \(total, seen, m) estim_mean(total, seen, m, u = u, ...),
-    total, seen, m, vectorised = TRUE
+    \(total, seen, var, m) {
+      estim_mean(total, seen, var, m, mu = mu, u = u, ...)
+    },
+    total, seen, var, m, vectorised = TRUE
   )
   term <- combine(
     \(x, m, eta) alpha_term(x, m, eta, u = u),
@@ -372,17 +382,22 @@ alpha_mart <- function(x, N, mu = 1 / 2, u = 1, estim_mean = shrink_trunc,
   product_process(term)
 }
 
-# ALPHA written out as a loop, for comparison
-alpha_by_hand <- function(x, eta0, N, mu = 1 / 2, d = 100, eps = 1e-6) {
+# ALPHA written out as a loop over draws, for comparison (u = 1)
+alpha_by_hand <- function(x, eta0, N, mu = 1 / 2, d = 100, f = 0,
+                          minsd = 1e-6) {
+  eps <- .Machine$double.eps
+  c <- (eta0 - mu) / 2 - eps
   wealth <- 1
   path <- numeric(length(x))
-  seen <- 0
   for (j in seq_along(x)) {
-    m <- (N * mu - seen) / (N - j + 1)
-    eta <- min(max((d * eta0 + seen) / (d + j - 1), m + eps), 1 - eps)
+    past <- x[seq_len(j - 1)]
+    m <- (N * mu - sum(past)) / (N - j + 1)
+    sd <- if (j < 3) 1 else max(sqrt(mean((past - mean(past))^2)), minsd)
+    eta <- ((d * eta0 + sum(past)) / (d + j - 1) + f / sd) / (1 + f / sd)
+    tol <- c / sqrt(d + j - 1)
+    eta <- min(max(eta, m * (1 + eps) + tol), 1 - eps - tol)
     wealth <- wealth * (x[j] / m * (eta - m) / (1 - m) + (1 - eta) / (1 - m))
     path[j] <- wealth
-    seen <- seen + x[j]
   }
   path
 }
@@ -449,17 +464,28 @@ test_that("a plurality audit is the minimum of stopped pairwise martingales", {
   expect_equal(n_obs(ballots), 600)
 })
 
+test_that("ALPHA with shrinkage towards the upper bound matches the loop", {
+  set.seed(12)
+  scores <- sample(rep(c(1, 0.5, 0), c(300, 100, 200)))[1:300]
+  mart <- alpha_mart(observations(), eta0 = 0.58, N = 600, f = 0.1)
+  update(mart, new_x = scores)
+  expect_equal(
+    value(mart, Inf), alpha_by_hand(scores, 0.58, N = 600, f = 0.1)
+  )
+})
+
 test_that("ALPHA is the same whether its functions are vectorised or not", {
   slow_term <- function(x, m, eta) {
     if (m < 0) return(Inf)
-    if (m > 1) return(1)
+    if (m >= 1) return(1)
     (if (x == 0) 0 else x / m) * (eta - m) / (1 - m) + (1 - eta) / (1 - m)
   }
   slow <- function(x, eta0, N) {
     m <- lag(remaining_mean(x, pop_size = N, pop_mean = 0.5))
-    eta <- lag(combine(\(s, t) (100 * eta0 + s) / (100 + t),
-                       running_sum(x), counter(x)))
-    eta <- combine(\(eta, m) min(max(eta, m + 1e-6), 1 - 1e-6), eta, m)
+    eta <- combine(
+      \(total, seen, var, m) shrink_trunc(total, seen, var, m, eta0 = eta0),
+      lag(running_sum(x)), lag(counter(x)), lag(running_variance(x)), m
+    )
     product_process(combine(slow_term, x, m, eta))
   }
   set.seed(5)

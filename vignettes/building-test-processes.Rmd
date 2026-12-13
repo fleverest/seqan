@@ -136,35 +136,47 @@ knitr::include_graphics("figures/alpha-martingale.svg")
 
 ### The code
 
-Three summaries of the scores are kept, and each is lagged, so that before
+Four summaries of the scores are kept, and each is lagged, so that before
 draw $t$ they describe the first $t - 1$ draws:
 
-$$S_{t-1} = \sum_{i \le t-1} A_i, \qquad t - 1, \qquad
+$$S_{t-1} = \sum_{i \le t-1} A_i, \qquad t - 1, \qquad V_{t-1}, \qquad
 m_{t-1} = \frac{N \mu - S_{t-1}}{N - (t - 1)}.$$
 
-These are the sum of the scores so far, how many there have been, and the
-mean of the values not yet drawn if the population mean were $\mu$.
+These are the sum of the scores so far, how many there have been, their
+variance, and the mean of the values not yet drawn if the population mean
+were $\mu$.
 
-The guess `eta` is a function of those three numbers. This one is the mean of
-the scores so far, pulled towards a starting guess `eta0` as though `d`
-earlier draws had come out at `eta0`, and then truncated so that it lies
-between $m_{t-1}$ and $u$. The truncation is not optional: a guess below
-$m_{t-1}$ would bet against the alternative, and the test would lose its
-guarantee. With $\eta_0$
-for `eta0`, $d$ for `d` and $\varepsilon$ for `eps`:
+The guess `eta` is a function of those four numbers. This one is Stark's
+"shrink-trunc" estimator, as implemented in
+[SHANGRLA](https://github.com/pbstark/SHANGRLA). It takes the mean of the
+scores so far, shrinks it towards a starting guess `eta0` as though `d`
+earlier draws had come out at `eta0`, optionally shrinks that towards $u$ with
+weight $f / \sigma_{t-1}$, and then truncates the result to lie between
+$m_{t-1}$ and $u$, with a margin $e_{t-1}$ that narrows as draws accumulate:
 
-$$\eta_{t-1} = \min\left\{\max\left\{\frac{d \, \eta_0 + S_{t-1}}{d + t - 1},
-\; m_{t-1} + \varepsilon\right\}, \; u (1 - \varepsilon)\right\}$$
+$$\sigma_{t-1} = \max\{\sqrt{V_{t-1}}, \, \text{minsd}\} \text{ for } t \ge 3,
+\text{ and } 1 \text{ otherwise}, \qquad e_{t-1} = \frac{c}{\sqrt{d + t - 1}}$$
 
-Before any data it is $\eta_0$, truncated. Stark calls this estimator
-"shrink-trunc": shrink towards $\eta_0$, then truncate. This is a simplified
-form of it; the differences from the reference implementation are listed
-under [Things to know](#things-to-know).
+$$\hat\eta_{t-1} = \left. \left( \frac{d \, \eta_0 + S_{t-1}}{d + t - 1}
+  + \frac{f u}{\sigma_{t-1}} \right) \middle/ \left( 1 + \frac{f}{\sigma_{t-1}} \right) \right.$$
+
+$$\eta_{t-1} = \min\left\{\max\left\{\hat\eta_{t-1}, \; m_{t-1} + e_{t-1}\right\},
+\; u - e_{t-1}\right\}$$
+
+The truncation is not optional: a guess below $m_{t-1}$ would bet against the
+alternative, and the test would lose its guarantee. With the default $f = 0$
+there is no shrinkage towards $u$, and the variance plays no part.
 
 ```{r}
-shrink_trunc <- function(total, seen, m, eta0, d = 100, u = 1, eps = 1e-6) {
-  eta <- (d * eta0 + total) / (d + seen)        # shrink towards eta0
-  pmin(pmax(eta, m + eps), u * (1 - eps))       # truncate
+shrink_trunc <- function(total, seen, var, m, eta0, mu = 1 / 2, u = 1,
+                         c = (eta0 - mu) / 2 - .Machine$double.eps,
+                         d = 100, f = 0, minsd = 1e-6) {
+  eps <- .Machine$double.eps
+  if (u - c < mu + c) c <- (u - c) / 2             # keep the bounds consistent
+  sd  <- ifelse(seen < 2, 1, pmax(sqrt(var), minsd))
+  eta <- ((d * eta0 + total) / (d + seen) + u * f / sd) / (1 + f / sd)  # shrink
+  tol <- c / sqrt(d + seen)                        # the margin e
+  pmin(pmax(eta, m * (1 + eps) + tol), u * (1 - eps) - tol)             # truncate
 }
 ```
 
@@ -189,17 +201,20 @@ processes:
 
 ```{r}
 # H0: a population of N values in [0, u] has mean at most mu.
-# `estim_mean` guesses the mean from the three lagged summaries; further
+# `estim_mean` guesses the mean from the four lagged summaries; further
 # arguments (such as eta0) are passed on to it.
 alpha_mart <- function(x, N, mu = 1 / 2, u = 1, estim_mean = shrink_trunc,
                        ...) {
   total <- lag(running_sum(x))                                    # S_{t-1}
   seen  <- lag(counter(x))                                        # t - 1
+  var   <- lag(running_variance(x))                               # V_{t-1}
   m     <- lag(remaining_mean(x, pop_size = N, pop_mean = mu))    # m_{t-1}
 
   eta <- combine(
-    \(total, seen, m) estim_mean(total, seen, m, u = u, ...),     # eta_{t-1}
-    total, seen, m, vectorised = TRUE
+    \(total, seen, var, m) {
+      estim_mean(total, seen, var, m, mu = mu, u = u, ...)         # eta_{t-1}
+    },
+    total, seen, var, m, vectorised = TRUE
   )
   term <- combine(
     \(x, m, eta) alpha_term(x, m, eta, u = u),                    # F_t
@@ -220,14 +235,14 @@ Each line of `alpha_mart()` is one or two boxes.
 | Code | Box | What it does |
 |---|---|---|
 | `x` | `x` | The scores $A_t$, one per draw. `alpha_mart()` is given this process; it does not care where the scores come from. |
-| `running_sum(x)`, `counter(x)` | `running_sum(x)`, `counter(x)` | The sum $S_t$ and the number $t$ of scores so far. They start at 0. |
+| `running_sum(x)`, `counter(x)`, `running_variance(x)` | The same three boxes | The sum $S_t$, the number $t$ and the variance $V_t$ of the scores so far. |
 | `remaining_mean(x, pop_size = N, pop_mean = mu)` | `remaining_mean(x)` | If the whole population had mean $\mu$, the mean of the part not yet drawn: $m_t$. |
-| `total <- lag(...)`, `seen <- lag(...)`, `m <- lag(...)` | The three `lag(...)` boxes | Each summary as it stood before the draw: $S_{t-1}$, $t - 1$ and $m_{t-1}$. $m_{t-1}$ is the null's claim about the next draw. |
-| `eta <- combine(estim_mean, ...)` | `eta <- combine(estim_mean, ...)` | The guess at the mean, from the three lagged summaries: $\eta_{t-1}$. |
+| `total <- lag(...)`, `seen <- lag(...)`, `var <- lag(...)`, `m <- lag(...)` | The four `lag()` boxes | Each summary as it stood before the draw: $S_{t-1}$, $t - 1$, $V_{t-1}$ and $m_{t-1}$. $m_{t-1}$ is the null's claim about the next draw. |
+| `eta <- combine(estim_mean, ...)` | `eta <- combine(estim_mean, ...)` | The guess at the mean, from the four lagged summaries: $\eta_{t-1}$. |
 | `combine(alpha_term, ...)` | `combine(alpha_term, ...)` | The payoff of each draw, from the score, $m_{t-1}$ and $\eta_{t-1}$: $F_t$. |
 | `product_process(term)` | `product_process(...)` | The running product of the payoffs: $M_t$. |
 
-The three `lag()` calls are the row of grey boxes. Everything above them
+The four `lag()` calls are the row of grey boxes. Everything above them
 looks at the data up to and including the current draw; everything below
 them, except `x` itself, sees only the past.
 
@@ -261,12 +276,12 @@ par(op)
 ### Swapping the guess
 
 ALPHA is a family of tests, one for each way of guessing the mean. Any
-function of the three lagged summaries will do as `estim_mean`, provided what
+function of the four lagged summaries will do as `estim_mean`, provided what
 it returns lies between `m` and `u`. For a
 population of 0s and 1s, the posterior mean under a Beta($a$, $b$) prior:
 
 ```{r}
-posterior_mean <- function(total, seen, m, a, b, u = 1, eps = 1e-6) {
+posterior_mean <- function(total, seen, var, m, a, b, u = 1, eps = 1e-6, ...) {
   eta <- (a + total) / (a + b + seen)
   pmin(pmax(eta, m + eps), u * (1 - eps))
 }
@@ -278,7 +293,7 @@ update(with_prior, new_x = population[1:500])
 stopping_time(above(1 / 0.05), with_prior)
 ```
 
-A guess need not be a function of those three. Any lagged process will do,
+A guess need not be a function of those four. Any lagged process will do,
 as long as it is truncated in the same way. A mean that forgets, built with
 `running()` from the summary so far and the new value:
 
@@ -295,7 +310,7 @@ weighted_recent <- function(x, m, eta0, w = 0.05, u = 1, eps = 1e-6) {
 ```
 
 To use it, build `eta` from it in `alpha_mart()` in place of the `combine()`
-of the three summaries. Nothing else needs to know.
+of the four summaries. Nothing else needs to know.
 
 ## A plurality audit
 
@@ -536,18 +551,14 @@ asking for a value after each is the slow way to use these processes, because
 every value is then worked out afresh from all the data so far.
 
 **Differences from SHANGRLA.** The ALPHA here follows Stark's reference
-implementation in [SHANGRLA](https://github.com/pbstark/SHANGRLA). Checked
-against its formulas, it gives the same martingale to rounding error while the
-lower truncation is inactive.
-It is simplified in three ways. The lower truncation is a fixed
-$m_{t-1} + \varepsilon$, where SHANGRLA adds a margin $c / \sqrt{d + t - 1}$
-that shrinks as draws accumulate. SHANGRLA's optional shrinkage towards $u$
-is left out (it is off by default there). And only sampling without
-replacement is covered, since `remaining_mean()` needs a finite population.
-Some displayed values also differ once the null has become certain or
-impossible, though the decision does not: here the martingale is frozen when
-$m_{t-1} \ge u$, and it keeps moving on draws of 0 when $m_{t-1} = 0$, where
-SHANGRLA reports 1.
+implementation, including its shrink-trunc estimator and its defaults. Two
+things differ. Only sampling without replacement is covered, since
+`remaining_mean()` needs a finite population. And some displayed values
+differ once the null has become certain or impossible, though the decision
+does not: here the martingale is frozen when $m_{t-1} \ge u$, and it keeps
+moving on draws of 0 when $m_{t-1} = 0$, where SHANGRLA reports 1. SHANGRLA
+also reports p-values, $\min\{1, 1 / M_t\}$, where this returns the
+martingale.
 
 **`lag()` and dplyr.** `lag()` here is a method for `stats::lag()`. dplyr has
 a `lag()` of its own that takes precedence when dplyr is attached; write

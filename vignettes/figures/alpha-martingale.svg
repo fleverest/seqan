@@ -1,51 +1,60 @@
 <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 680 670' width='680' role='img'>
 <title>How one ALPHA martingale is built from processes</title>
-<desc>The scores feed three running summaries and the factor. The running sum, the counter and the remaining mean are each lagged, to give total, seen and m. Those three are combined by the estimator into eta, the truncated guess at the mean. The scores, m and eta are combined into the factor, whose running product is the martingale.</desc>
+<desc>The scores feed four running summaries and the factor. The running sum, the counter, the running variance and the remaining mean are each lagged, to give total, seen, var and m. Those four are combined by the estimator into eta, the truncated guess at the mean. The scores, m and eta are combined into the factor, whose running product is the martingale.</desc>
 <defs><marker id='arrow' viewBox='0 0 10 10' refX='8' refY='5' markerWidth='6' markerHeight='6' orient='auto-start-reverse'><path d='M2 1L8 5L2 9' fill='none' stroke='#5E5E5E' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></marker></defs>
 <rect x='0' y='0' width='680' height='670' fill='#FFFFFF'/>
 <rect x='60' y='40' width='580' height='44' rx='8' fill='#EFEFEF' stroke='#5E5E5E' stroke-width='1'/>
 <text x='350.0' y='62.0' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#2C2C2C'>x</text>
 <text x='380' y='62' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#5E5E5E'>the scores, one per draw</text>
-<path d='M220 84 L220 128' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<path d='M370 84 L370 128' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<path d='M545 84 L545 128' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<path d='M110 84 L110 478 L258 478' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<rect x='150' y='130' width='140' height='56' rx='8' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
-<text x='220.0' y='149' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#085041'>running_sum(x)</text>
-<text x='220.0' y='169' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#0F6E56'>sum so far</text>
-<rect x='310' y='130' width='120' height='56' rx='8' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
-<text x='370.0' y='149' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#085041'>counter(x)</text>
-<text x='370.0' y='169' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#0F6E56'>how many so far</text>
-<rect x='450' y='130' width='190' height='56' rx='8' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
-<text x='545.0' y='149' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#085041'>remaining_mean(x)</text>
-<text x='545.0' y='169' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#0F6E56'>null mean of the rest</text>
-<path d='M220 186 L220 228' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<path d='M370 186 L370 228' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<path d='M545 186 L545 228' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<rect x='142' y='230' width='156' height='56' rx='8' fill='#EFEFEF' stroke='#5E5E5E' stroke-width='1'/>
-<text x='220.0' y='249' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#2C2C2C'>total &lt;- lag(...)</text>
-<text x='220.0' y='269' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#5E5E5E'>before each draw</text>
-<rect x='304' y='230' width='132' height='56' rx='8' fill='#EFEFEF' stroke='#5E5E5E' stroke-width='1'/>
-<text x='370.0' y='249' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#2C2C2C'>seen &lt;- lag(...)</text>
-<text x='370.0' y='269' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#5E5E5E'>before each draw</text>
-<rect x='470' y='230' width='150' height='56' rx='8' fill='#EFEFEF' stroke='#5E5E5E' stroke-width='1'/>
-<text x='545.0' y='249' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#2C2C2C'>m &lt;- lag(...)</text>
-<text x='545.0' y='269' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#5E5E5E'>before each draw</text>
-<path d='M220 286 L220 312 L300 312 L300 338' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<path d='M370 286 L370 338' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<path d='M520 286 L520 312 L440 312 L440 338' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<rect x='230' y='340' width='280' height='56' rx='8' fill='#EEEDFE' stroke='#534AB7' stroke-width='1'/>
-<text x='370.0' y='359' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#3C3489'>eta &lt;- combine(estim_mean, ...)</text>
-<text x='370.0' y='379' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#534AB7'>guess the mean, then truncate</text>
-<path d='M370 396 L370 448' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<path d='M590 286 L590 478 L482 478' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<rect x='260' y='450' width='220' height='56' rx='8' fill='#EEEDFE' stroke='#534AB7' stroke-width='1'/>
-<text x='370.0' y='469' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#3C3489'>combine(alpha_term, ...)</text>
-<text x='370.0' y='489' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#534AB7'>the factor, from x, m and eta</text>
-<path d='M370 506 L370 548' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
-<rect x='245' y='550' width='250' height='56' rx='8' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
-<text x='370.0' y='569' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#085041'>product_process(...)</text>
-<text x='370.0' y='589' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#0F6E56'>running product: the martingale</text>
+<path d='M152 84 L152 128' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M272 84 L272 128' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M411 84 L411 128' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M569 84 L569 128' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M76 84 L76 478 L228 478' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<rect x='92' y='130' width='120' height='56' rx='8' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
+<text x='152.0' y='149' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#085041'>running_sum(x)</text>
+<text x='152.0' y='169' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#0F6E56'>sum so far</text>
+<rect x='220' y='130' width='104' height='56' rx='8' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
+<text x='272.0' y='149' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#085041'>counter(x)</text>
+<text x='272.0' y='169' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#0F6E56'>how many so far</text>
+<rect x='332' y='130' width='158' height='56' rx='8' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
+<text x='411.0' y='149' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#085041'>running_variance(x)</text>
+<text x='411.0' y='169' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#0F6E56'>variance so far</text>
+<rect x='498' y='130' width='142' height='56' rx='8' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
+<text x='569.0' y='149' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#085041'>remaining_mean(x)</text>
+<text x='569.0' y='169' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#0F6E56'>null mean of the rest</text>
+<path d='M152 186 L152 228' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M272 186 L272 228' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M411 186 L411 228' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M569 186 L569 228' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<rect x='92' y='230' width='120' height='56' rx='8' fill='#EFEFEF' stroke='#5E5E5E' stroke-width='1'/>
+<text x='152.0' y='249' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#2C2C2C'>total &lt;- lag()</text>
+<text x='152.0' y='269' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#5E5E5E'>before each draw</text>
+<rect x='220' y='230' width='104' height='56' rx='8' fill='#EFEFEF' stroke='#5E5E5E' stroke-width='1'/>
+<text x='272.0' y='249' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#2C2C2C'>seen &lt;- lag()</text>
+<text x='272.0' y='269' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#5E5E5E'>before each draw</text>
+<rect x='342' y='230' width='138' height='56' rx='8' fill='#EFEFEF' stroke='#5E5E5E' stroke-width='1'/>
+<text x='411.0' y='249' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#2C2C2C'>var &lt;- lag()</text>
+<text x='411.0' y='269' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#5E5E5E'>before each draw</text>
+<rect x='508' y='230' width='122' height='56' rx='8' fill='#EFEFEF' stroke='#5E5E5E' stroke-width='1'/>
+<text x='569.0' y='249' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#2C2C2C'>m &lt;- lag()</text>
+<text x='569.0' y='269' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#5E5E5E'>before each draw</text>
+<path d='M152 286 L152 312 L240 312 L240 338' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M272 286 L272 338' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M411 286 L411 338' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M540 286 L540 312 L460 312 L460 338' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<rect x='195' y='340' width='290' height='56' rx='8' fill='#EEEDFE' stroke='#534AB7' stroke-width='1'/>
+<text x='340.0' y='359' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#3C3489'>eta &lt;- combine(estim_mean, ...)</text>
+<text x='340.0' y='379' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#534AB7'>guess the mean, then truncate</text>
+<path d='M340 396 L340 448' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<path d='M600 286 L600 478 L452 478' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<rect x='230' y='450' width='220' height='56' rx='8' fill='#EEEDFE' stroke='#534AB7' stroke-width='1'/>
+<text x='340.0' y='469' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#3C3489'>combine(alpha_term, ...)</text>
+<text x='340.0' y='489' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#534AB7'>the factor, from x, m and eta</text>
+<path d='M340 506 L340 548' fill='none' stroke='#5E5E5E' stroke-width='1.5' marker-end='url(#arrow)'/>
+<rect x='215' y='550' width='250' height='56' rx='8' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
+<text x='340.0' y='569' text-anchor='middle' dominant-baseline='central' font-family='Menlo, Consolas, monospace' font-size='13' font-weight='600' fill='#085041'>product_process(...)</text>
+<text x='340.0' y='589' text-anchor='middle' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#0F6E56'>running product: the martingale</text>
 <rect x='60' y='632' width='12' height='12' rx='2' fill='#EFEFEF' stroke='#5E5E5E' stroke-width='1'/>
 <text x='80' y='638' dominant-baseline='central' font-family='Helvetica, Arial, sans-serif' font-size='12' fill='#444444'>Data and lag</text>
 <rect x='230' y='632' width='12' height='12' rx='2' fill='#E1F5EE' stroke='#0F6E56' stroke-width='1'/>
