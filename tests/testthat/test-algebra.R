@@ -343,11 +343,9 @@ test_that("min_process and mean_process take a list", {
 
 # --- ALPHA and a plurality audit, as in the vignette ---------------------------
 
-shrunk_mean <- function(x, eta0, d = 100) {
-  combine(
-    \(sum, t) (d * eta0 + sum) / (d + t), running_sum(x), counter(x),
-    vectorised = TRUE
-  )
+shrink_trunc <- function(total, seen, m, eta0, d = 100, u = 1, eps = 1e-6) {
+  eta <- (d * eta0 + total) / (d + seen)
+  pmin(pmax(eta, m + eps), u * (1 - eps))
 }
 
 alpha_term <- function(x, m, eta, u = 1) {
@@ -357,14 +355,21 @@ alpha_term <- function(x, m, eta, u = 1) {
   term
 }
 
-alpha_mart <- function(x, eta0, N, mu = 1 / 2, u = 1, eps = 1e-6) {
+alpha_mart <- function(x, N, mu = 1 / 2, u = 1, estim_mean = shrink_trunc,
+                       ...) {
+  total <- lag(running_sum(x))
+  seen <- lag(counter(x))
   m <- lag(remaining_mean(x, pop_size = N, pop_mean = mu))
-  eta <- lag(shrunk_mean(x, eta0 = eta0))
+
   eta <- combine(
-    \(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m,
-    vectorised = TRUE
+    \(total, seen, m) estim_mean(total, seen, m, u = u, ...),
+    total, seen, m, vectorised = TRUE
   )
-  product_process(combine(alpha_term, x, m, eta, vectorised = TRUE))
+  term <- combine(
+    \(x, m, eta) alpha_term(x, m, eta, u = u),
+    x, m, eta, vectorised = TRUE
+  )
+  product_process(term)
 }
 
 # ALPHA written out as a loop, for comparison
@@ -452,7 +457,7 @@ test_that("ALPHA is the same whether its functions are vectorised or not", {
   }
   slow <- function(x, eta0, N) {
     m <- lag(remaining_mean(x, pop_size = N, pop_mean = 0.5))
-    eta <- lag(combine(\(s, n) (100 * eta0 + s) / (100 + n),
+    eta <- lag(combine(\(s, t) (100 * eta0 + s) / (100 + t),
                        running_sum(x), counter(x)))
     eta <- combine(\(eta, m) min(max(eta, m + 1e-6), 1 - 1e-6), eta, m)
     product_process(combine(slow_term, x, m, eta))
