@@ -361,7 +361,9 @@ S7::method(print, running_variance_leaf) <- function(x, ...) {
 #' If the observations are not really draws from a population with that mean,
 #' the value can fall outside the range of the data, or below zero.
 #'
-#' @param pop_size The number of values in the population.
+#' @param pop_size The number of values in the population. `Inf` for
+#'   sampling with replacement, where what is left always has mean
+#'   `pop_mean`.
 #' @param pop_mean The mean of the whole population, known or hypothesised.
 #' @inheritParams running_summaries
 #' @return A [process].
@@ -380,8 +382,8 @@ NULL
 
 check_population <- function(pop_size, pop_mean) {
   if (!is.numeric(pop_size) || length(pop_size) != 1L || is.na(pop_size) ||
-        pop_size < 1 || pop_size != trunc(pop_size)) {
-    stop("`pop_size` must be a positive whole number.", call. = FALSE)
+        pop_size < 1 || (is.finite(pop_size) && pop_size != trunc(pop_size))) {
+    stop("`pop_size` must be a positive whole number, or Inf.", call. = FALSE)
   }
   if (!is.numeric(pop_mean) || length(pop_mean) != 1L || is.na(pop_mean)) {
     stop("`pop_mean` must be a single number.", call. = FALSE)
@@ -392,14 +394,14 @@ check_population <- function(pop_size, pop_mean) {
 remaining_mean_leaf <- S7::new_class("remaining_mean",
   parent = process,
   properties = list(
-    pop_size = S7::class_integer,
+    pop_size = S7::class_numeric,
     pop_mean = S7::class_numeric
   ),
   constructor = function(pop_size, pop_mean, stream = NULL) {
     check_population(pop_size, pop_mean)
     S7::new_object(
       S7::S7_object(),
-      pop_size = as.integer(pop_size),
+      pop_size = pop_size,
       pop_mean = pop_mean,
       stream = stream,
       description = "Mean of the unsampled part of a finite population",
@@ -434,6 +436,10 @@ S7::method(update, remaining_mean_leaf) <- function(object, new_x = NULL, ...) {
   # Nothing is left once the whole population is sampled. Set that explicitly:
   # the numerator is zero only up to rounding, so the division can give +-Inf.
   remaining[left == 0L] <- NaN
+  # Sampling with replacement: what is left always has the same mean
+  if (is.infinite(object@pop_size)) {
+    remaining[] <- object@pop_mean
+  }
   state$values <- c(state$values, remaining)
   invisible(object)
 }
@@ -619,6 +625,10 @@ remaining_mean <- function(x = NULL, pop_size, pop_mean, stream = NULL) {
       remaining <- (pop_size * pop_mean - sums) / (pop_size - t)
       # Nothing is left once the whole population is sampled
       remaining[t == pop_size] <- NaN
+      # Sampling with replacement: what is left always has the same mean
+      if (is.infinite(pop_size)) {
+        remaining[] <- pop_mean
+      }
       if (length(sums) == 0L) {
         return(list(values = remaining, carry = carry))
       }

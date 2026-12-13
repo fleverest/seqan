@@ -16,6 +16,8 @@ Imports:
     S7 (>= 0.2.2),
     stats,
     utils
+URL: https://fleverest.github.io/seqan/, https://github.com/fleverest/seqan
+BugReports: https://github.com/fleverest/seqan/issues
 Suggests:
     knitr,
     rmarkdown,
@@ -38,3 +40,5 @@ Collate:
     'stopped.R'
     'summaries.R'
     'zzz.R'
+Config/Needs/website: pkgdown
+Config/Needs/coverage: covr

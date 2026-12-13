@@ -5,3 +5,6 @@
 ^\.Rprofile$
 ^README\.Rmd$
 ^LICENSE$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$

@@ -11,7 +11,9 @@ remaining_mean(x = NULL, pop_size, pop_mean, stream = NULL)
 \code{NULL} (the default) to feed data directly with
 \code{update(process, new_x = data)}.}
 
-\item{pop_size}{The number of values in the population.}
+\item{pop_size}{The number of values in the population. \code{Inf} for
+sampling with replacement, where what is left always has mean
+\code{pop_mean}.}
 
 \item{pop_mean}{The mean of the whole population, known or hypothesised.}
 

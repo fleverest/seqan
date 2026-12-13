@@ -3,13 +3,18 @@
 \name{lag.process}
 \alias{lag.process}
 \alias{lag}
+\alias{lagged}
 \title{A process as it stood before each observation}
+\usage{
+lagged(x, k = 1L, default = NULL)
+}
 \arguments{
 \item{x}{A \link{process}.}
 
 \item{k}{How many observations to lag by.}
 
-\item{...}{Unused.}
+\item{default}{The value to use before \code{x} has any: a single value, or
+\code{NULL} for the starting value of \code{x}.}
 }
 \value{
 A \link{process}.
@@ -22,6 +27,12 @@ value of \code{x}. With \code{k}, it is \code{k} observations behind, as
 is
 \deqn{B_t = A_{t-k}}{B_t = A_(t-k)}
 where \eqn{A_{t-k}} is the starting value \eqn{A_0} while \eqn{t \le k}.
+Some processes have no starting value (a running mean, or the observations
+themselves), and their lag then begins with \code{NA} or \code{NaN}. \code{default} gives
+the value to use in place of \eqn{A_0}.
+
+\code{lagged()} is the same thing as an ordinary function, for use where another
+package's \code{lag()} is in the way.
 
 This is what makes a quantity usable in a test. A bet on the next
 observation may depend on anything seen before it, but not on the
@@ -29,9 +40,9 @@ observation itself: \code{lag(running_mean(x))} is the mean of the observations
 \emph{before} the current one, and so is a fair thing to base that bet on.
 }
 \details{
-This is a method for the \code{\link[stats:lag]{stats::lag()}} generic, so that seqan does not
-mask it. If dplyr is attached, its own \code{lag()} takes precedence: call
-\code{stats::lag()} explicitly there.
+\code{lag()} here is a method for the \code{\link[stats:lag]{stats::lag()}} generic, so that seqan does
+not mask it. If dplyr is attached, its own \code{lag()} takes precedence: use
+\code{lagged()}, or call \code{stats::lag()} explicitly.
 }
 \examples{
 x <- observations()
@@ -41,6 +52,12 @@ update(x, new_x = c(1, 0, 1, 1))
 value(total, Inf)
 value(lag(total), Inf)
 value(lag(total, k = 2), Inf)
+
+# A running mean has no value before any data
+average <- running_mean(x)
+value(lag(average), Inf)
+value(lag(average, default = 0.5), Inf)
+value(lagged(average, default = 0.5), Inf)
 
 }
 \seealso{

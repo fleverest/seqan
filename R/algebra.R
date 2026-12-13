@@ -590,6 +590,12 @@ combine <- function(f, ..., vectorised = FALSE) {
 #' is
 #' \deqn{B_t = A_{t-k}}{B_t = A_(t-k)}
 #' where \eqn{A_{t-k}} is the starting value \eqn{A_0} while \eqn{t \le k}.
+#' Some processes have no starting value (a running mean, or the observations
+#' themselves), and their lag then begins with `NA` or `NaN`. `default` gives
+#' the value to use in place of \eqn{A_0}.
+#'
+#' `lagged()` is the same thing as an ordinary function, for use where another
+#' package's `lag()` is in the way.
 #'
 #' This is what makes a quantity usable in a test. A bet on the next
 #' observation may depend on anything seen before it, but not on the
@@ -597,13 +603,14 @@ combine <- function(f, ..., vectorised = FALSE) {
 #' *before* the current one, and so is a fair thing to base that bet on.
 #'
 #' @details
-#' This is a method for the [stats::lag()] generic, so that seqan does not
-#' mask it. If dplyr is attached, its own `lag()` takes precedence: call
-#' `stats::lag()` explicitly there.
+#' `lag()` here is a method for the [stats::lag()] generic, so that seqan does
+#' not mask it. If dplyr is attached, its own `lag()` takes precedence: use
+#' `lagged()`, or call `stats::lag()` explicitly.
 #'
 #' @param x A [process].
 #' @param k How many observations to lag by.
-#' @param ... Unused.
+#' @param default The value to use before `x` has any: a single value, or
+#'   `NULL` for the starting value of `x`.
 #' @return A [process].
 #'
 #' @examples
@@ -615,18 +622,29 @@ combine <- function(f, ..., vectorised = FALSE) {
 #' value(lag(total), Inf)
 #' value(lag(total, k = 2), Inf)
 #'
+#' # A running mean has no value before any data
+#' average <- running_mean(x)
+#' value(lag(average), Inf)
+#' value(lag(average, default = 0.5), Inf)
+#' value(lagged(average, default = 0.5), Inf)
+#'
 #' @seealso [observations()], [combine()] and [running()], the other
 #'   operations for building processes.
 #' @name lag.process
 #' @aliases lag
 #' @importFrom stats lag
 #' @usage NULL
-S7::method(lag, process) <- function(x, k = 1L, ...) {
+S7::method(lag, process) <- function(x, k = 1L, default = NULL, ...) {
   if (!is.numeric(k) || length(k) != 1L || is.na(k) || k < 1 ||
         k != trunc(k)) {
     stop("`k` must be a positive whole number.", call. = FALSE)
   }
   k <- as.integer(k)
+  if (!is.null(default) && (!is.atomic(default) || length(default) != 1L)) {
+    stop("`default` must be a single value, or NULL.", call. = FALSE)
+  }
+  # The value before `x` has one: its own starting value, unless one is given
+  first <- function() if (is.null(default)) initial(x) else default
   # Carried: how many of the first `k` values (the starting value of `x`) are
   # still to come, and the values of `x` not yet passed on, at most `k`
   extend <- function(carry, new, from, to) {
@@ -644,7 +662,7 @@ S7::method(lag, process) <- function(x, k = 1L, ...) {
     n_passed <- t_new - n_start
     passed <- held[seq_len(n_passed)]
     if (n_start > 0L) {
-      passed <- c(rep(initial(x), n_start), passed)
+      passed <- c(rep(first(), n_start), passed)
     }
     list(
       values = passed,
@@ -656,11 +674,104 @@ S7::method(lag, process) <- function(x, k = 1L, ...) {
   }
   derive(
     list(x),
-    start = function(initials) initials[[1L]],
+    start = function(initials) if (is.null(default)) initials[[1L]] else default,
     extend = extend,
     description = paste0(x@description, ", lagged"),
     predictable = "always"
   )
+}
+
+#' @rdname lag.process
+#' @usage lagged(x, k = 1L, default = NULL)
+#' @export
+lagged <- function(x, k = 1L, default = NULL) {
+  check_process(x, "x")
+  stats::lag(x, k = k, default = default)
+}
+
+# Arithmetic on processes -------------------------------------------------------
+
+#' Arithmetic on processes
+#'
+#' @description
+#' `+`, `-`, `*`, `/` and `^` work on processes, observation by observation,
+#' and give a process. Either side may be a single number. In the notation of
+#' `vignette("notation")`, `C <- A * B` is \eqn{C_t = A_t B_t}{C_t = A_t * B_t}
+#' and `C <- 2 * A` is \eqn{C_t = 2 A_t}{C_t = 2 * A_t}.
+#'
+#' Each is a shorthand for [combine()]: `A * B` is
+#' `combine(`\verb{`*`}`, A, B, vectorised = TRUE)`.
+#'
+#' @details
+#' Before any data, the value is the same arithmetic on the starting values.
+#' The result is [predictable()] when every process in it is.
+#'
+#' @param e1,e2 Processes, or one process and a single number.
+#' @return A [process].
+#'
+#' @examples
+#' x <- observations()
+#' total <- running_sum(x)
+#' seen <- counter(x)
+#'
+#' # A guess at a proportion, from the sum and the count
+#' guess <- (1 + total) / (2 + seen)
+#' update(x, new_x = c(1, 0, 1, 1))
+#' value(guess, Inf)
+#'
+#' # The same guess as it stood before each observation
+#' value(lag(guess), Inf)
+#' predictable(lag(guess) * 2 - 1)
+#'
+#' @name process_arithmetic
+#' @aliases Ops.process
+NULL
+
+process_operation <- function(op, e1, e2) {
+  f <- match.fun(op)
+  number <- function(value) {
+    if (!is.numeric(value) || length(value) != 1L) {
+      stop(
+        sprintf("`%s` needs a process and a single number, or two processes.", op),
+        call. = FALSE
+      )
+    }
+    value
+  }
+  result <- if (is_process(e1) && is_process(e2)) {
+    combine(f, e1, e2, vectorised = TRUE)
+  } else if (is_process(e1)) {
+    constant <- number(e2)
+    combine(function(a) f(a, constant), e1, vectorised = TRUE)
+  } else {
+    constant <- number(e1)
+    combine(function(b) f(constant, b), e2, vectorised = TRUE)
+  }
+  result@description <- sprintf(
+    "%s %s %s",
+    if (is_process(e1)) paste0("(", e1@description, ")") else format(e1),
+    op,
+    if (is_process(e2)) paste0("(", e2@description, ")") else format(e2)
+  )
+  result
+}
+
+for (op in c("+", "-", "*", "/", "^")) {
+  local({
+    op <- op
+    generic <- match.fun(op)
+    operate <- function(e1, e2) process_operation(op, e1, e2)
+    S7::method(generic, list(process, process)) <- operate
+    S7::method(generic, list(process, S7::class_numeric)) <- operate
+    S7::method(generic, list(S7::class_numeric, process)) <- operate
+  })
+}
+
+# -A, with nothing on the left
+S7::method(`-`, list(process, S7::class_missing)) <- function(e1, e2) {
+  result <- combine(function(a) -a, e1, vectorised = TRUE)
+  result@description <- paste0("-(", e1@description, ")")
+  result
 }
 
 #' @rdname process_algebra
