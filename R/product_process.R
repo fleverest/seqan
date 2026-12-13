@@ -306,11 +306,11 @@ product_process <- S7::new_class("product_process",
 
 reset_product_state <- function(state) {
   state$log_value <- 0 # Log of the running product
-  # Log of the product after each observation. Only the first `n` entries are
+  # Log of the product after each observation. Only the first `t` entries are
   # in use: the vector is grown by doubling, so that adding observations one
   # at a time does not copy the whole history each time.
   state$history <- numeric(0)
-  state$n <- 0L
+  state$t <- 0L
   # Used only when records are scored one batch at a time, in order
   state$records <- NULL # Every record received, scored or not
   state$n_scored <- 0L # How many of them belong to completed batches
@@ -392,7 +392,7 @@ record_increments <- function(process, increments) {
   state <- process@state
   totals <- accumulate(state$log_value, increments)
 
-  n_after <- state$n + n_new
+  n_after <- state$t + n_new
   # Take the history out of the state while changing it, so that it is
   # modified in place and not copied
   history <- state$history
@@ -400,17 +400,17 @@ record_increments <- function(process, increments) {
   if (n_after > length(history)) {
     length(history) <- max(n_after, 2L * length(history))
   }
-  history[(state$n + 1L):n_after] <- totals
+  history[(state$t + 1L):n_after] <- totals
   state$history <- history
   state$log_value <- totals[n_new]
-  state$n <- n_after
+  state$t <- n_after
 
   invisible(process)
 }
 
 # The log of the product after each observation so far.
 log_history <- function(state) {
-  state$history[seq_len(state$n)]
+  state$history[seq_len(state$t)]
 }
 
 # Add a completed batch to the log.
@@ -516,9 +516,9 @@ catch_up <- function(process) {
   }
   values <- path(process@x)
   n_values <- n_records(values)
-  if (n_values > state$n) {
+  if (n_values > state$t) {
     consume_or_restore(
-      process, take_records(values, (state$n + 1L):n_values)
+      process, take_records(values, (state$t + 1L):n_values)
     )
   }
   state$version <- data_version$count
@@ -558,7 +558,7 @@ consume <- function(process, new_x) {
     check_increments(increment, 1L)
 
     # The observations before the last one in the batch change nothing
-    record_increments(process, c(numeric(last - state$n - 1L), increment))
+    record_increments(process, c(numeric(last - state$t - 1L), increment))
     state$n_scored <- last
     state$current <- NULL
     log_batch(state, list(
@@ -571,7 +571,7 @@ consume <- function(process, new_x) {
   }
 
   # Whatever is left waits for its batch, and changes nothing meanwhile
-  record_increments(process, numeric(n_total - state$n))
+  record_increments(process, numeric(n_total - state$t))
 }
 
 S7::method(reset, product_process) <- function(object, ...) {
@@ -595,7 +595,7 @@ S7::method(n_obs, product_process) <- function(process, ...) {
   if (has_input_process(process)) {
     return(n_obs(process@x))
   }
-  process@state$n
+  process@state$t
 }
 
 S7::method(path, product_process) <- function(process, log = FALSE, ...) {

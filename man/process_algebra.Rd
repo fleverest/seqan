@@ -59,8 +59,8 @@ from then on it is one observation behind. \code{B <- lag(A)} is
 moment, observation by observation. \code{C <- combine(f, A, B)} is
 \deqn{C_t = f(A_t, B_t)}
 \item \code{running()}: a running summary you define, by saying how the summary
-changes with each new value. \code{S <- running(A, f, start = s)} is
-\deqn{S_0 = s, \quad S_t = f(S_{t-1}, A_t)}{S_0 = s, S_t = f(S_(t-1), A_t)}
+changes with each new value. \code{B <- running(A, f, start = b)} is
+\deqn{B_0 = b, \quad B_t = f(B_{t-1}, A_t)}{B_0 = b, B_t = f(B_(t-1), A_t)}
 \item \code{min_process()} and \code{mean_process()}: the minimum, or a mean with fixed
 weights, of several processes after each observation. They are
 \code{combine()} for the two cases that matter most for tests.

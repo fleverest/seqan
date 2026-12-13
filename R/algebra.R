@@ -19,8 +19,8 @@ NULL
 #'   moment, observation by observation. `C <- combine(f, A, B)` is
 #'   \deqn{C_t = f(A_t, B_t)}
 #' - `running()`: a running summary you define, by saying how the summary
-#'   changes with each new value. `S <- running(A, f, start = s)` is
-#'   \deqn{S_0 = s, \quad S_t = f(S_{t-1}, A_t)}{S_0 = s, S_t = f(S_(t-1), A_t)}
+#'   changes with each new value. `B <- running(A, f, start = b)` is
+#'   \deqn{B_0 = b, \quad B_t = f(B_{t-1}, A_t)}{B_0 = b, B_t = f(B_(t-1), A_t)}
 #' - `min_process()` and `mean_process()`: the minimum, or a mean with fixed
 #'   weights, of several processes after each observation. They are
 #'   `combine()` for the two cases that matter most for tests.
@@ -361,13 +361,13 @@ combine <- function(f, ..., vectorised = FALSE) {
 
   compute <- if (vectorised) {
     function(paths) {
-      n <- n_records(paths[[1L]])
+      t <- n_records(paths[[1L]])
       values <- do.call(f, paths)
-      if (length(values) != n) {
+      if (length(values) != t) {
         stop(
           sprintf(
             "`f` returned %d values for %d observations.",
-            length(values), n
+            length(values), t
           ),
           "\nWith `vectorised = TRUE` it must return one value per ",
           "observation.",
@@ -378,9 +378,9 @@ combine <- function(f, ..., vectorised = FALSE) {
     }
   } else {
     function(paths) {
-      n <- n_records(paths[[1L]])
+      t <- n_records(paths[[1L]])
       values <- if (any(vapply(paths, is_tabular, logical(1)))) {
-        lapply(seq_len(n), function(i) {
+        lapply(seq_len(t), function(i) {
           do.call(f, lapply(paths, take_records, i))
         })
       } else {
@@ -390,7 +390,7 @@ combine <- function(f, ..., vectorised = FALSE) {
         stop("`f` must return a single value at each observation.",
              call. = FALSE)
       }
-      if (n == 0L) numeric(0) else unlist(values)
+      if (t == 0L) numeric(0) else unlist(values)
     }
   }
 
@@ -454,11 +454,11 @@ S7::method(lag, process) <- function(x, k = 1L, ...) {
   compute <- function(paths) {
     values <- paths[[1L]]
     check_vector_path(values, "lag()")
-    n <- length(values)
-    if (n == 0L) {
+    t <- length(values)
+    if (t == 0L) {
       return(values)
     }
-    c(rep(initial(x), min(k, n)), values[seq_len(max(n - k, 0L))])
+    c(rep(initial(x), min(k, t)), values[seq_len(max(t - k, 0L))])
   }
   derive(
     list(x), compute,

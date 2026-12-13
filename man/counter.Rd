@@ -19,8 +19,8 @@ A \link{process}.
 }
 \description{
 A simple process that counts the number of records seen so far: the
-elements of a vector, or the rows of a matrix or data frame. \code{C <- counter(A)}
-is \eqn{C_t = t}, with \eqn{C_0 = 0}.
+elements of a vector, or the rows of a matrix or data frame. \code{B <- counter(A)}
+is \eqn{B_t = t}, with \eqn{B_0 = 0}.
 }
 \examples{
 

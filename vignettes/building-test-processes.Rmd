@@ -135,27 +135,33 @@ knitr::include_graphics("figures/alpha-martingale.svg")
 
 ### The code
 
-First the guess `eta`. This one is the running mean of the scores, pulled
-towards a starting guess `eta0` as though `d` earlier draws had come out at
-`eta0`. Before any data it is exactly `eta0`. With $\eta_0$ for `eta0` and $d$
-for `d`,
+Three summaries of the scores are kept, and each is lagged, so that before
+draw $t$ they describe the first $t - 1$ draws:
 
-$$\eta_t = \frac{d \, \eta_0 + \sum_{i \le t} A_i}{d + t},$$
+$$S_{t-1} = \sum_{i \le t-1} A_i, \qquad t - 1, \qquad
+m_{t-1} = \frac{N \mu - S_{t-1}}{N - (t - 1)}.$$
 
-so $\eta_0$ is the value before any data.
+These are the sum of the scores so far, how many there have been, and the
+mean of the values not yet drawn if the population mean were $\mu$.
+
+The guess `eta` is a function of those three numbers. This one is the mean of
+the scores so far, pulled towards a starting guess `eta0` as though `d`
+earlier draws had come out at `eta0`, and then truncated so that it lies
+strictly between $m_{t-1}$ and $u$, where the bet makes sense. With $\eta_0$
+for `eta0`, $d$ for `d` and $\varepsilon$ for `eps`:
+
+$$\eta_{t-1} = \min\left\{\max\left\{\frac{d \, \eta_0 + S_{t-1}}{d + t - 1},
+\; m_{t-1} + \varepsilon\right\}, \; u (1 - \varepsilon)\right\}$$
+
+Before any data it is $\eta_0$, truncated. Stark calls this estimator
+"shrink-trunc": shrink towards $\eta_0$, then truncate.
 
 ```{r}
-shrunk_mean <- function(x, eta0, d = 100) {
-  combine(
-    \(sum, t) (d * eta0 + sum) / (d + t), running_sum(x), counter(x),
-    vectorised = TRUE
-  )
+shrink_trunc <- function(total, seen, m, eta0, d = 100, u = 1, eps = 1e-6) {
+  eta <- (d * eta0 + total) / (d + seen)        # shrink towards eta0
+  pmin(pmax(eta, m + eps), u * (1 - eps))       # truncate
 }
 ```
-
-`vectorised = TRUE` says the function works on whole vectors at once, which
-arithmetic like this does. It is there for speed and changes nothing else;
-there is more on it at the end.
 
 Then the payoff of one draw, as an ordinary function of three numbers. This is
 $F_t$ above, with `x` $= A_t$, `m` $= m_{t-1}$ and `eta` $= \eta_{t-1}$, except
@@ -173,32 +179,34 @@ alpha_term <- function(x, m, eta, u = 1) {
 }
 ```
 
-And the martingale itself. The mean of the values not yet drawn, if the
-population mean were $\mu$, is
-
-$$m_t = \frac{N \mu - \sum_{i \le t} A_i}{N - t},$$
-
-and `m` is its lag, $m_{t-1}$. The guess is lagged too, and then kept
-between $m_{t-1} + \varepsilon$ and $u (1 - \varepsilon)$, with $\varepsilon$
-the argument `eps`. It is this truncated guess,
-
-$$\min\{\max\{\eta_{t-1}, \, m_{t-1} + \varepsilon\}, \, u (1 - \varepsilon)\},$$
-
-that is passed to `alpha_term()` in place of $\eta_{t-1}$.
+Both are plain functions of numbers. The martingale is where they meet the
+processes:
 
 ```{r}
-# H0: a population of N values in [0, u] has mean at most mu
-alpha_mart <- function(x, eta0, N, mu = 1 / 2, u = 1, eps = 1e-6) {
-  m   <- lag(remaining_mean(x, pop_size = N, pop_mean = mu))
-  eta <- lag(shrunk_mean(x, eta0 = eta0))
-  eta <- combine(
-    \(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m,
-    vectorised = TRUE
-  )
+# H0: a population of N values in [0, u] has mean at most mu.
+# `estim_mean` guesses the mean from the three lagged summaries; further
+# arguments (such as eta0) are passed on to it.
+alpha_mart <- function(x, N, mu = 1 / 2, u = 1, estim_mean = shrink_trunc,
+                       ...) {
+  total <- lag(running_sum(x))                                    # S_{t-1}
+  seen  <- lag(counter(x))                                        # t - 1
+  m     <- lag(remaining_mean(x, pop_size = N, pop_mean = mu))    # m_{t-1}
 
-  product_process(combine(alpha_term, x, m, eta, vectorised = TRUE))
+  eta <- combine(
+    \(total, seen, m) estim_mean(total, seen, m, u = u, ...),     # eta_{t-1}
+    total, seen, m, vectorised = TRUE
+  )
+  term <- combine(
+    \(x, m, eta) alpha_term(x, m, eta, u = u),                    # F_t
+    x, m, eta, vectorised = TRUE
+  )
+  product_process(term)                                           # M_t
 }
 ```
+
+`vectorised = TRUE` says the function works on whole vectors at once, which
+arithmetic like this does. It is there for speed and changes nothing else;
+there is more on it at the end.
 
 ### Reading the code against the diagram
 
@@ -207,17 +215,15 @@ Each line of `alpha_mart()` is one or two boxes.
 | Code | Box | What it does |
 |---|---|---|
 | `x` | `x` | The scores $A_t$, one per draw. `alpha_mart()` is given this process; it does not care where the scores come from. |
+| `running_sum(x)`, `counter(x)` | `running_sum(x)`, `counter(x)` | The sum $S_t$ and the number $t$ of scores so far. They start at 0. |
 | `remaining_mean(x, pop_size = N, pop_mean = mu)` | `remaining_mean(x)` | If the whole population had mean $\mu$, the mean of the part not yet drawn: $m_t$. |
-| `m <- lag(...)` | `m <- lag(...)` | That mean as it stood before each draw: $m_{t-1}$. This is the null's claim about the next draw. |
-| `running_sum(x)`, `counter(x)` | `running_sum(x)`, `counter(x)` | The sum $\sum_{i \le t} A_i$ and the number $t$ of scores so far. They start at 0. |
-| `shrunk_mean(x, eta0)` | `shrunk_mean(x)` | Combines the two into a guess at the mean: $\eta_t$. |
-| `eta <- lag(...)` | `eta <- lag(...)` | The guess as it stood before each draw: $\eta_{t-1}$. |
-| `eta <- combine(...)` | `eta <- combine(...)` | Truncates the guess to lie strictly between `m` and `u`, where the bet makes sense: the truncated $\eta_{t-1}$. This needs both `eta` and `m`, which is why an arrow crosses from the left. |
-| `combine(alpha_term, x, m, eta, ...)` | `combine(alpha_term, ...)` | The payoff of each draw: $F_t$. |
-| `product_process(...)` | `product_process(...)` | The running product of the payoffs: $M_t$. |
+| `total <- lag(...)`, `seen <- lag(...)`, `m <- lag(...)` | The three `lag(...)` boxes | Each summary as it stood before the draw: $S_{t-1}$, $t - 1$ and $m_{t-1}$. $m_{t-1}$ is the null's claim about the next draw. |
+| `eta <- combine(estim_mean, ...)` | `eta <- combine(estim_mean, ...)` | The guess at the mean, from the three lagged summaries: $\eta_{t-1}$. |
+| `combine(alpha_term, ...)` | `combine(alpha_term, ...)` | The payoff of each draw, from the score, $m_{t-1}$ and $\eta_{t-1}$: $F_t$. |
+| `product_process(term)` | `product_process(...)` | The running product of the payoffs: $M_t$. |
 
-The two `lag()` calls are the two grey boxes in the middle. Everything above
-them looks at the data up to and including the current draw; everything below
+The three `lag()` calls are the row of grey boxes. Everything above them
+looks at the data up to and including the current draw; everything below
 them, except `x` itself, sees only the past.
 
 ### Trying it
@@ -249,30 +255,36 @@ par(op)
 
 ### Swapping the guess
 
-The guess is just a process, so any process will do in its place. Two more,
-to show the range:
+ALPHA is a family of tests, one for each way of guessing the mean. Any
+function of the three lagged summaries will do as `estim_mean`. For a
+population of 0s and 1s, the posterior mean under a Beta($a$, $b$) prior:
 
 ```{r}
-# For a population of 0s and 1s: the posterior mean under a Beta(a, b) prior
-posterior_mean <- function(x, a, b) {
-  combine(
-    \(sum, t) (a + sum) / (a + b + t), running_sum(x), counter(x),
-    vectorised = TRUE
-  )
+posterior_mean <- function(total, seen, m, a, b, u = 1, eps = 1e-6) {
+  eta <- (a + total) / (a + b + seen)
+  pmin(pmax(eta, m + eps), u * (1 - eps))
 }
 
-# A mean that forgets: each new score gets weight w, the past gets the rest
+with_prior <- alpha_mart(
+  observations(), N = 1000, estim_mean = posterior_mean, a = 5, b = 4
+)
+update(with_prior, new_x = population[1:500])
+stopping_time(above(1 / 0.05), with_prior)
+```
+
+A guess need not be a function of those three. Anything that is a process
+and is lagged will do, such as a mean that forgets, built with `running()`
+from the summary so far and the new value:
+
+```{r}
+# Each new score gets weight w, the past gets the rest
 weighted_recent <- function(x, eta0, w = 0.05) {
-  running(x, \(mean, x) (1 - w) * mean + w * x, start = eta0)
+  lag(running(x, \(mean, x) (1 - w) * mean + w * x, start = eta0))
 }
 ```
 
-`posterior_mean()` is another `combine()` of the sum and the count.
-`weighted_recent()` is not a function of those two, so it uses `running()`,
-which takes the summary so far and the new value and returns the new summary.
-
-To use one, change the line in `alpha_mart()` that builds `eta`, or make the
-guess an argument. Nothing else needs to know.
+To use it, add it to the processes that `alpha_mart()` combines into `eta`.
+Nothing else needs to know.
 
 ## A plurality audit
 
