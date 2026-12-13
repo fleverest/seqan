@@ -230,7 +230,25 @@ n_obs(sensor_a)
 
     ## [1] 3
 
-A process that simply counts records, `counter()`, is also provided.
+Two more processes are provided: `counter()` simply counts records, and
+`remaining_mean()` is for sampling without replacement from a population
+of known size. Given the mean of the whole population, usually the one a
+null hypothesis claims, it tracks the mean of the part not yet sampled.
+
+``` r
+# An urn of 10 balls, half of them red under the null; a red draw scores 1
+still_red <- remaining_mean(pop_size = 10, pop_mean = 0.5)
+value(still_red)
+```
+
+    ## [1] 0.5
+
+``` r
+update(still_red, new_x = c(1, 1, 0, 1))
+value(still_red, Inf)
+```
+
+    ## [1] 0.4444444 0.3750000 0.4285714 0.3333333
 
 ## Sequential tests
 

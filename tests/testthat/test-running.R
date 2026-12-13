@@ -123,3 +123,62 @@ test_that("running summaries work with stopping rules", {
   frozen <- stopped(average, stopping_time = above(2.5))
   expect_equal(value(frozen), 3)
 })
+
+test_that("remaining_mean starts at the population mean", {
+  left <- remaining_mean(pop_size = 8, pop_mean = 2)
+  expect_identical(value(left), 2)
+  expect_identical(value(left, Inf), numeric(0))
+  expect_identical(n_obs(left), 0L)
+})
+
+test_that("remaining_mean is the mean of what has not been sampled", {
+  left <- remaining_mean(pop_size = length(x), pop_mean = mean(x))
+  update(left, new_x = x[1:3])
+  update(left, new_x = x[4:7])
+
+  still_out <- vapply(1:7, function(k) mean(x[-(1:k)]), numeric(1))
+  expect_equal(value(left, Inf), still_out)
+  # With all but one sampled, what is left is the last value itself
+  expect_equal(value(left), x[8])
+})
+
+test_that("remaining_mean has nothing left once the population is sampled", {
+  left <- remaining_mean(pop_size = length(x), pop_mean = mean(x))
+  update(left, new_x = x)
+
+  expect_equal(n_obs(left), length(x))
+  expect_identical(value(left), NaN)
+})
+
+test_that("remaining_mean refuses more than the population holds", {
+  left <- remaining_mean(pop_size = 4, pop_mean = 0.5)
+  update(left, new_x = c(1, 0, 1))
+
+  expect_error(update(left, new_x = c(0, 1)), "3 of the population of 4")
+  expect_equal(n_obs(left), 3)
+  expect_equal(value(left, Inf), c(1 / 3, 1 / 2, 0))
+
+  update(left, new_x = 0)
+  expect_equal(n_obs(left), 4)
+})
+
+test_that("remaining_mean follows a hypothesised mean", {
+  # An urn of 10 balls, 5 red under the null
+  still_red <- remaining_mean(pop_size = 10, pop_mean = 0.5)
+  update(still_red, new_x = c(1, 1, 0, 1))
+  expect_equal(value(still_red, Inf), c(4 / 9, 3 / 8, 3 / 7, 2 / 6))
+
+  reset(still_red)
+  expect_identical(value(still_red), 0.5)
+  expect_identical(n_obs(still_red), 0L)
+})
+
+test_that("remaining_mean checks its arguments and data", {
+  expect_error(remaining_mean(pop_size = 0, pop_mean = 1), "pop_size")
+  expect_error(remaining_mean(pop_size = 2.5, pop_mean = 1), "pop_size")
+  expect_error(remaining_mean(pop_size = 5, pop_mean = c(1, 2)), "pop_mean")
+  expect_error(
+    update(remaining_mean(pop_size = 5, pop_mean = 1), new_x = "a"),
+    "numeric"
+  )
+})

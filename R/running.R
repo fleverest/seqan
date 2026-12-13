@@ -78,7 +78,7 @@ reset_running_state <- function(state) {
 # Take in new observations and return the mean and variance after each one.
 # Welford's update, done for the whole batch at once: the sum of squared
 # deviations grows by (x - previous mean) * (x - new mean) at each observation.
-advance_running <- function(process, new_x) {
+check_observations <- function(new_x) {
   if (is_tabular(new_x) || !is.numeric(new_x)) {
     stop(
       "A running summary needs numeric observations, one per element. ",
@@ -89,14 +89,23 @@ advance_running <- function(process, new_x) {
   if (anyNA(new_x)) {
     stop("A running summary cannot take missing values.", call. = FALSE)
   }
+  invisible(new_x)
+}
+
+advance_running <- function(process, new_x) {
+  check_observations(new_x)
   state <- process@state
   k <- length(new_x)
   if (k == 0L) {
-    return(list(means = numeric(0), variances = numeric(0)))
+    return(list(
+      counts = integer(0), sums = numeric(0),
+      means = numeric(0), variances = numeric(0)
+    ))
   }
 
   counts <- state$n + seq_len(k)
-  means <- (state$sum + cumsum(new_x)) / counts
+  sums <- state$sum + cumsum(new_x)
+  means <- sums / counts
   previous_means <- c(state$mean, means[-k])
   growth <- (new_x - previous_means) * (new_x - means)
   if (state$n == 0L) {
@@ -105,11 +114,14 @@ advance_running <- function(process, new_x) {
   sum_squares <- state$sum_squares + cumsum(growth)
 
   state$n <- counts[k]
-  state$sum <- state$sum + sum(new_x)
+  state$sum <- sums[k]
   state$mean <- means[k]
   state$sum_squares <- sum_squares[k]
 
-  list(means = means, variances = sum_squares / counts)
+  list(
+    counts = counts, sums = sums,
+    means = means, variances = sum_squares / counts
+  )
 }
 
 # The current value for n = 1 (NaN before any data), otherwise the values
@@ -206,4 +218,115 @@ S7::method(n_obs, running_variance) <- function(process, ...) process@state$n
 
 S7::method(print, running_variance) <- function(x, ...) {
   print_running(x, "Running variance")
+}
+
+
+#' Mean of the unsampled part of a finite population
+#'
+#' @description
+#' A process for sampling without replacement from a population of known size.
+#' Given the mean of the whole population, it tracks the mean of the part that
+#' has not been sampled yet: what is left of the population total, divided by
+#' how many members are left.
+#'
+#' @details
+#' The usual use is with a *hypothesised* population mean. If the null
+#' hypothesis says the population of `pop_size` values has mean `pop_mean`,
+#' then after each draw this process gives the mean the null implies for the
+#' values still to be drawn, which is the null mean for the next observation.
+#'
+#' Before any data its value is `pop_mean`. Once the whole population has been
+#' sampled nothing is left, and the value is `NaN`. Feeding it more
+#' observations than the population holds is an error.
+#'
+#' If the observations are not really draws from a population with that mean,
+#' the value can fall outside the range of the data, or below zero.
+#'
+#' @param pop_size The number of values in the population.
+#' @param pop_mean The mean of the whole population, known or hypothesised.
+#' @inheritParams running
+#'
+#' @examples
+#' # An urn of 10 balls, half of them red under the null. Draw without
+#' # replacement, scoring a red ball as 1.
+#' still_red <- remaining_mean(pop_size = 10, pop_mean = 0.5)
+#' value(still_red)  # before any draw
+#'
+#' update(still_red, new_x = c(1, 1, 0, 1))
+#' value(still_red, Inf)  # share of red among the balls left, under the null
+#'
+#' @export
+remaining_mean <- S7::new_class("remaining_mean",
+  parent = process,
+  properties = list(
+    pop_size = S7::class_integer,
+    pop_mean = S7::class_numeric
+  ),
+  constructor = function(pop_size, pop_mean, stream = NULL) {
+    if (!is.numeric(pop_size) || length(pop_size) != 1L || is.na(pop_size) ||
+          pop_size < 1 || pop_size != trunc(pop_size)) {
+      stop("`pop_size` must be a positive whole number.")
+    }
+    if (!is.numeric(pop_mean) || length(pop_mean) != 1L || is.na(pop_mean)) {
+      stop("`pop_mean` must be a single number.")
+    }
+    S7::new_object(
+      S7::S7_object(),
+      pop_size = as.integer(pop_size),
+      pop_mean = pop_mean,
+      stream = stream,
+      description = "Mean of the unsampled part of a finite population",
+      state = running_state()
+    )
+  }
+)
+
+#' @rdname update.process
+#' @usage NULL
+S7::method(update, remaining_mean) <- function(object, new_x = NULL, ...) {
+  new_x <- new_data(object, new_x)
+  check_observations(new_x)
+  state <- object@state
+  if (state$n + length(new_x) > object@pop_size) {
+    stop(
+      sprintf(
+        paste(
+          "Cannot add %d observations: %d of the population of %d have",
+          "already been sampled."
+        ),
+        length(new_x), state$n, object@pop_size
+      ),
+      call. = FALSE
+    )
+  }
+
+  after <- advance_running(object, new_x)
+  total <- object@pop_size * object@pop_mean
+  left <- object@pop_size - after$counts
+  # Nothing is left once the whole population is sampled: 0 / 0 is NaN
+  state$values <- c(state$values, (total - after$sums) / left)
+  invisible(object)
+}
+
+S7::method(reset, remaining_mean) <- function(object, ...) {
+  reset_running(object)
+}
+
+S7::method(value, remaining_mean) <- function(process, n = 1L, ...) {
+  values <- process@state$values
+  if (n == 1L && length(values) == 0L) {
+    return(process@pop_mean)
+  }
+  running_value(process, n)
+}
+
+S7::method(n_obs, remaining_mean) <- function(process, ...) process@state$n
+
+S7::method(print, remaining_mean) <- function(x, ...) {
+  cat("Mean of the unsampled part of a finite population\n")
+  cat("Population: size", x@pop_size, ", mean", x@pop_mean, "\n")
+  cat("Current value:", format(value(x), digits = 4), "\n")
+  cat("Number of observations:", x@state$n, "\n")
+  cat("Stream attached:", if (is.null(x@stream)) "No" else "Yes", "\n")
+  invisible(x)
 }

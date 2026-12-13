@@ -8,6 +8,7 @@
 \alias{update,seqan::product_process-method}
 \alias{update,seqan::running_mean-method}
 \alias{update,seqan::running_variance-method}
+\alias{update,seqan::remaining_mean-method}
 \alias{update,seqan::sequential_test-method}
 \alias{update,seqan::stopped-method}
 \title{Update a process with new data}
