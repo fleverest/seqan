@@ -565,11 +565,11 @@ martingale.
 a `lag()` of its own that takes precedence when dplyr is attached; write
 `stats::lag()` in that case.
 
-**When to use `conditional` and `batch()` instead.** A factor built from
-processes suits quantities that are cheap to keep up to date. When each factor
-needs something expensive, such as a model refitted to everything seen so far,
-or when observations are scored several at a time, give
-`product_process()` a `conditional` function instead. With `x`, such a
-product can still take its input from a process, for instance the same
-assorter scores as above: `product_process(conditional = choose, x = scores)`.
-See `?product_process`.
+**When to use `batched()` instead.** A factor built with `combine()` suits
+quantities that are cheap to keep up to date. When each factor needs
+something expensive, such as a model refitted to everything seen so far, or
+when observations are scored several at a time, make the factor process with
+`batched()`, which takes a `conditional` function that chooses each factor
+from the past. It scores any process, for instance the same assorter scores
+as above: `product_process(batched(scores, conditional = choose))`. See
+`?batched`.

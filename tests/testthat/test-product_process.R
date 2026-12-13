@@ -122,7 +122,7 @@ test_that("conditional sees exactly the records before each one", {
     seen[[length(seen) + 1L]] <<- outcomes(ep)
     function(x) 1
   }
-  ep <- product_process(conditional = spy)
+  ep <- product_process(batched(observations(), conditional = spy))
   update(ep, new_x = c(5, 6))
   update(ep, new_x = 7)
 
@@ -137,7 +137,7 @@ test_that("conditional gets past matrix records as rows", {
     function(x) 1
   }
   batches <- rbind(c(3, 1), c(1, 1), c(1, 3))
-  ep <- product_process(conditional = spy)
+  ep <- product_process(batched(observations(), conditional = spy))
   update(ep, new_x = batches[1:2, ])
   update(ep, new_x = batches[3, , drop = FALSE])
 
@@ -156,7 +156,7 @@ test_that("a plug-in conditional matches the product computed by hand", {
   p_hat <- c(1 / 2, 2 / 3, 3 / 4, 3 / 5)
   by_hand <- cumprod(ifelse(x == 1, p_hat, 1 - p_hat) / 0.5)
 
-  ep <- product_process(conditional = plug_in)
+  ep <- product_process(batched(observations(), conditional = plug_in))
   update(ep, new_x = x)
   expect_equal(value(ep, Inf), by_hand)
 })
@@ -169,7 +169,7 @@ test_that("a conditional null handles sampling without replacement", {
     p_alt <- (red_alt - sum(past)) / left
     function(x) ifelse(x == 1, p_alt / p_null, (1 - p_alt) / (1 - p_null))
   }
-  ep <- product_process(conditional = urn)
+  ep <- product_process(batched(observations(), conditional = urn))
 
   # Two reds: (3/4)/(2/4) then (2/3)/(1/3)
   update(ep, new_x = c(1, 1))
@@ -189,7 +189,7 @@ test_that("reset clears a product_process, including the past it has seen", {
     seen[[length(seen) + 1L]] <<- outcomes(ep)
     function(x) 30
   }
-  ep <- product_process(conditional = spy)
+  ep <- product_process(batched(observations(), conditional = spy))
   update(ep, new_x = c(5, 6))
   expect_equal(decision(level(ep)), "reject_H0")
 
@@ -216,10 +216,13 @@ test_that("product_process can be fed from a stream", {
 })
 
 test_that("product_process checks its arguments", {
-  expect_error(product_process(), "exactly one")
-  expect_error(product_process(lr, conditional = function(ep) lr), "exactly one")
-  expect_error(product_process(1), "function, a batch")
-  expect_error(product_process(conditional = 1), "must be a function")
+  expect_error(product_process(1), "a process, a function or a batch")
+  expect_error(
+    product_process(
+      combine(lr, observations()), stream = stream(vector_source(1:3))
+    ),
+    "cannot have a stream"
+  )
 })
 
 test_that("product_process rejects malformed e-values", {
@@ -236,14 +239,17 @@ test_that("product_process rejects malformed e-values", {
     "missing"
   )
   expect_error(
-    update(product_process(conditional = function(ep) 2), new_x = 1:3),
+    update(
+      product_process(batched(observations(), conditional = function(b) 2)),
+      new_x = 1:3
+    ),
     "function or a batch"
   )
 })
 
 test_that("a failed update leaves the product_process unchanged", {
   e <- function(x) if (any(x < 0)) stop("bad data") else rep(2, length(x))
-  ep <- product_process(conditional = function(ep) e)
+  ep <- product_process(batched(observations(), conditional = function(b) e))
   update(ep, new_x = c(1, 2))
   expect_error(update(ep, new_x = c(3, -1)), "bad data")
 
@@ -274,10 +280,10 @@ test_that("history and batch log are right however the data arrive", {
   set.seed(1)
   x <- rbinom(50, 1, 0.7)
 
-  at_once <- product_process(conditional = plug_in)
+  at_once <- product_process(batched(observations(), conditional = plug_in))
   update(at_once, new_x = x)
 
-  one_by_one <- product_process(conditional = plug_in)
+  one_by_one <- product_process(batched(observations(), conditional = plug_in))
   for (flip in x) update(one_by_one, new_x = flip)
 
   expect_length(value(at_once, Inf), 50)
@@ -298,7 +304,7 @@ test_that("a failed update leaves the history and batch log as they were", {
   fails_on_two <- function(ep) {
     function(x) if (any(x == 2)) stop("no twos") else rep(1.5, length(x))
   }
-  ep <- product_process(conditional = fails_on_two)
+  ep <- product_process(batched(observations(), conditional = fails_on_two))
   update(ep, new_x = c(1, 1, 1))
   before <- list(value(ep, Inf), batches(ep), n_obs(ep))
 
@@ -319,7 +325,7 @@ heads_in <- function(size) {
 adaptive <- function(ep) {
   past <- outcomes(ep)
   p_hat <- (sum(past) + 1) / (length(past) + 2)
-  size <- if (value(ep, log = TRUE) > 1) 3L else 7L
+  size <- if (evidence(ep, log = TRUE) > 1) 3L else 7L
   batch(
     function(x) dbinom(sum(x), size, p_hat) / dbinom(sum(x), size, 0.5),
     size = size, data = list(p_hat = p_hat)
@@ -330,7 +336,7 @@ test_that("a plain factor applied to a process matches the same on raw data", {
   set.seed(11)
   flips <- rbinom(60, 1, 0.7)
   obs <- observations()
-  ep <- product_process(lr_x, x = obs)
+  ep <- product_process(batched(obs, lr_x))
   direct <- product_process(lr_x)
   expect_identical(value(ep), 1)
   expect_identical(value(ep, Inf), numeric(0))
@@ -355,12 +361,12 @@ test_that("batched and conditional products can read from a process", {
   chunks <- split(votes, rep(1:10, c(1, 2, 30, 4, 13, 9, 1, 20, 15, 5)))
 
   for (make in list(
-    function(...) product_process(batch(heads_in(10), size = 10), ...),
-    function(...) product_process(conditional = adaptive, ...)
+    function(x) batched(x, heads_in(10), size = 10),
+    function(x) batched(x, conditional = adaptive)
   )) {
     obs <- observations()
-    ep <- make(x = combine(recode, obs))
-    direct <- make()
+    ep <- product_process(make(combine(recode, obs)))
+    direct <- product_process(make(observations()))
     for (chunk in chunks) {
       update(ep, new_x = chunk)
       update(direct, new_x = recode(chunk))
@@ -374,16 +380,14 @@ test_that("batched and conditional products can read from a process", {
   }
 })
 
-test_that("products applied to processes share one set of observations", {
+test_that("products of batched processes share one set of observations", {
   set.seed(13)
   votes <- sample(1:3, 80, replace = TRUE)
   obs <- observations()
   eps <- lapply(1:2, function(j) {
+    scores <- combine(function(v) as.numeric(v == j), obs)
     stopped(
-      product_process(
-        batch(heads_in(5), size = 5),
-        x = combine(function(v) as.numeric(v == j), obs)
-      ),
+      product_process(batched(scores, heads_in(5), size = 5)),
       stopping_time = above(3)
     )
   })
@@ -401,9 +405,9 @@ test_that("products applied to processes share one set of observations", {
   expect_equal(value(both, Inf), pmin(expected[[1]], expected[[2]]))
 })
 
-test_that("a product applied to a process starts again after a reset", {
+test_that("a batched process starts again after a reset", {
   obs <- observations()
-  ep <- product_process(conditional = adaptive, x = obs)
+  ep <- product_process(batched(obs, conditional = adaptive))
   set.seed(14)
   first <- rbinom(20, 1, 0.7)
   second <- rbinom(30, 1, 0.7)
@@ -414,36 +418,68 @@ test_that("a product applied to a process starts again after a reset", {
   expect_identical(nrow(batches(ep)), 0L)
   update(obs, new_x = second)
 
-  direct <- product_process(conditional = adaptive)
+  direct <- product_process(batched(observations(), conditional = adaptive))
   update(direct, new_x = second)
   expect_equal(value(ep, Inf), value(direct, Inf))
   expect_equal(batches(ep), batches(direct))
 })
 
-test_that("a failing factor leaves a product applied to a process unchanged", {
+test_that("a factor that fails is reported when the data arrive", {
   obs <- observations()
   fussy <- function(x) if (any(x > 1)) stop("too big") else rep(2, length(x))
-  ep <- product_process(batch(function(x) prod(fussy(x)), size = 2), x = obs)
-  update(obs, new_x = c(1, 1, 1))
+  ep <- product_process(batched(obs, function(x) prod(fussy(x)), size = 2))
+  update(ep, new_x = c(1, 1, 1))
   expect_equal(value(ep), 4)
-  update(obs, new_x = c(1, 5, 1))
+
+  # Through the product: refused, and the data are taken back out
+  expect_error(update(ep, new_x = c(1, 5, 1)), "too big")
+  expect_identical(n_obs(obs), 3L)
+  expect_equal(value(ep, Inf), c(1, 4, 4))
+  update(ep, new_x = c(1, 1))
+  expect_equal(value(ep, Inf), c(1, 4, 4, 16, 16))
+
+  # Straight into the observations: found when the product is next read
+  update(obs, new_x = c(5, 1))
   expect_error(value(ep), "too big")
   expect_error(value(ep, Inf), "too big")
 })
 
-test_that("x is checked", {
+test_that("batched checks its arguments", {
   obs <- observations()
-  expect_error(product_process(lr_x, x = 1), "must be a process")
-  expect_error(
-    product_process(combine(lr_x, obs), x = obs), "already gives the factors"
-  )
-  expect_error(
-    product_process(lr_x, x = obs, stream = stream(vector_source(1:3))),
-    "cannot have a stream"
-  )
+  expect_error(batched(1, lr_x), "must be a process")
+  expect_error(batched(obs), "exactly one")
+  expect_error(batched(obs, lr_x, conditional = adaptive), "exactly one")
+  expect_error(batched(obs, 1), "function or a batch")
+  expect_error(batched(obs, conditional = 1), "must be a function")
+  expect_error(batched(obs, batch(lr_x, size = 2), size = 3), "already has")
+  expect_error(batched(obs, conditional = adaptive, size = 3), "chooses its own")
+  expect_error(batched(obs, lr_x, size = 0), "positive whole number")
 })
 
-test_that("a product applied to a process says so when printed", {
-  ep <- product_process(lr_x, x = observations())
-  expect_output(print(ep), "Applied to: Observations")
+test_that("a batched process is 1 except where a batch completes", {
+  b <- batched(observations(), function(x) 2, size = 3)
+  expect_identical(value(b), 1)
+  expect_identical(evidence(b), 1)
+  update(b, new_x = 1:8)
+  expect_equal(value(b, Inf), c(1, 1, 2, 1, 1, 2, 1, 1))
+  expect_equal(value(b, Inf, log = TRUE), log(c(1, 1, 2, 1, 1, 2, 1, 1)))
+  expect_equal(evidence(b), 4)
+  expect_equal(evidence(b, log = TRUE), log(4))
+  expect_equal(value(product_process(b), Inf), c(1, 1, 2, 2, 2, 4, 4, 4))
+  expect_identical(n_pending(b), 2L)
+  expect_identical(n_obs(b), 8L)
+  expect_false(predictable(b))
+  expect_output(print(b), "Completed batches: 2")
+})
+
+test_that("factors too large to represent survive on the log scale", {
+  huge <- seqan:::log_scale_factor(function(x) rep(800, length(x)))
+  ep <- product_process(batched(observations(), huge))
+  update(ep, new_x = 1:3)
+  expect_equal(value(ep, Inf, log = TRUE), c(800, 1600, 2400))
+})
+
+test_that("a product says what it is made of when printed", {
+  ep <- product_process(batched(observations(), lr_x))
+  expect_output(print(ep), "Factor: Observations, scored")
 })

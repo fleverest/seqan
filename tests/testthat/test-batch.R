@@ -108,7 +108,7 @@ test_that("conditional can choose the batch size from the past", {
       data = list(next_size = sum(utils::tail(outcomes(ep), size)) + 3)
     )
   }
-  ep <- product_process(conditional = growing)
+  ep <- product_process(batched(observations(), conditional = growing))
   update(ep, new_x = rep(1, 12))
 
   # The first batch is chosen with nothing scored, so it asks for 0 + 3 next
@@ -123,7 +123,7 @@ test_that("conditional is called once per batch", {
     calls <<- calls + 1L
     batch(parity, size = 3)
   }
-  ep <- product_process(conditional = counting)
+  ep <- product_process(batched(observations(), conditional = counting))
 
   update(ep, new_x = 1)
   update(ep, new_x = 1)
@@ -146,7 +146,7 @@ test_that("conditional never sees observations waiting for their batch", {
     seen[[length(seen) + 1L]] <<- outcomes(ep)
     batch(parity, size = 2)
   }
-  ep <- product_process(conditional = spy)
+  ep <- product_process(batched(observations(), conditional = spy))
   update(ep, new_x = 1:5)
 
   # Chosen with 0, 2 and 4 observations scored, though all 5 had arrived
@@ -157,11 +157,11 @@ test_that("conditional sees the current value and carried data mid-update", {
   values <- numeric(0)
   carried <- list()
   spy <- function(ep) {
-    values[length(values) + 1L] <<- value(ep, log = TRUE)
+    values[length(values) + 1L] <<- evidence(ep, log = TRUE)
     carried[length(carried) + 1L] <<- list(last_batch(ep)$data)
     batch(function(x) 3, size = 2, data = length(values))
   }
-  ep <- product_process(conditional = spy)
+  ep <- product_process(batched(observations(), conditional = spy))
   update(ep, new_x = 1:7)
 
   expect_equal(values, c(0, log(3), 2 * log(3), 3 * log(3)))
@@ -174,7 +174,7 @@ test_that("next_batch() chooses ahead of the data, once", {
     calls <<- calls + 1L
     batch(parity, size = 4, data = "plan")
   }
-  ep <- product_process(conditional = sized)
+  ep <- product_process(batched(observations(), conditional = sized))
 
   expect_equal(next_batch(ep), list(size = 4L, data = "plan"))
   expect_equal(next_batch(ep)$size, 4L)
@@ -227,7 +227,9 @@ test_that("a batch e-variable must give a single e-value", {
 
 test_that("a failed batched update leaves the e-process unchanged", {
   fussy <- function(x) if (any(x < 0)) stop("bad data") else 2
-  ep <- product_process(conditional = function(ep) batch(fussy, size = 2))
+  ep <- product_process(
+    batched(observations(), conditional = function(b) batch(fussy, size = 2))
+  )
   update(ep, new_x = c(1, 2, 3))
 
   # The first new batch (3, 4) is fine; the second (5, -1) fails
@@ -255,7 +257,11 @@ test_that("reset clears batches and pending observations", {
   expect_equal(value(ep, Inf), c(1, 2))
 })
 
-test_that("the inspectors insist on a product_process", {
-  expect_error(outcomes(counter()), "must be a product_process")
-  expect_error(batches(1), "must be a product_process")
+test_that("the inspectors insist on a batched process", {
+  expect_error(outcomes(counter()), "must be a batched")
+  expect_error(batches(1), "must be a batched")
+  flips <- observations()
+  expect_error(
+    batches(product_process(combine(\(x) x + 1, flips))), "must be a batched"
+  )
 })

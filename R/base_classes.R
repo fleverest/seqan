@@ -325,10 +325,40 @@ distinct_leaves <- function(processes) {
   distinct
 }
 
-update_leaves <- function(object, new_x = NULL) {
-  for (leaf in distinct_leaves(list(object))) {
+update_leaves <- function(object, new_x = NULL, settle = NULL) {
+  found <- distinct_leaves(list(object))
+  if (is.null(settle)) {
+    for (leaf in found) {
+      update(leaf, new_x = new_x)
+    }
+    return(invisible(object))
+  }
+
+  # All or nothing: `settle()` takes the new data in straight away, so that a
+  # failure (a factor that cannot score them, say) is reported here and not
+  # at some later read, and the data are then taken back out
+  holders <- lapply(found, function(leaf) leaf@state)
+  streams <- Filter(Negate(is.null), lapply(found, function(leaf) leaf@stream))
+  holders <- c(holders, lapply(streams, function(stream) stream@state))
+  snapshots <- lapply(holders, as.list.environment, all.names = TRUE)
+  done <- FALSE
+  on.exit(
+    if (!done) {
+      for (i in seq_along(holders)) {
+        rm(list = ls(holders[[i]], all.names = TRUE), envir = holders[[i]])
+        list2env(snapshots[[i]], envir = holders[[i]])
+      }
+      # Anything worked out from the data that were taken back is stale
+      data_changed()
+      data_version$resets <- data_version$resets + 1
+    }
+  )
+  for (leaf in found) {
     update(leaf, new_x = new_x)
   }
+  settle()
+  done <- TRUE
+
   invisible(object)
 }
 
@@ -367,8 +397,10 @@ no_state <- function() new.env(parent = emptyenv())
 #' - [`lag()`][lag.process] of any process is predictable.
 #' - [counter()] is predictable, because it does not depend on the data.
 #' - [observations()], and any process that is fed data directly, is not.
+#'   Nor is a [batched()] process, which scores what it is given with a
+#'   function.
 #' - [combine()], [running()], the running summaries, [remaining_mean()],
-#'   [product_process()] of a factor process, [stopped()], [min_process()] and
+#'   [product_process()], [stopped()], [min_process()] and
 #'   [mean_process()] are predictable when every process they are built from
 #'   is.
 #'

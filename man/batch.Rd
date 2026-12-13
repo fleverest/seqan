@@ -14,19 +14,22 @@ value.}
 \item{size}{The number of observations in the batch.}
 
 \item{data}{Anything worth keeping about this batch, such as a fitted model
-to warm-start the next one. It is stored in the process's batch log,
+to warm-start the next one. It is stored in the batch log,
 where a \code{conditional} function can read it back with \code{\link[=last_batch]{last_batch()}}.}
 }
 \value{
 A \code{batch} object.
 }
 \description{
-Marks a factor of a \code{\link[=product_process]{product_process()}} as applying to several observations
-at once: it takes a batch of \code{size} observations and returns a single value
-for all of them, such as an e-value.
-The process holds observations back until a batch is complete.
-For batch \eqn{k} of a product, \code{batch(e, size = s)} gives the factor
-\eqn{E_k} and the size \eqn{s_k}; see \code{\link[=product_process]{product_process()}}.
+Marks a factor as applying to several observations at once: it takes a
+batch of \code{size} observations and returns a single value for all of them,
+such as an e-value. A \code{\link[=batched]{batched()}} process holds observations back until a
+batch is complete. For batch \eqn{k}, \code{batch(e, size = s)} gives the
+factor \eqn{E_k} and the size \eqn{s_k}; see \code{\link[=batched]{batched()}}.
+
+A \code{conditional} function returns a \code{batch()} to choose the size of the
+next batch and to carry \code{data} forward. For batches of a fixed size,
+\code{batched(x, e, size = s)} does the same as \code{batched(x, batch(e, size = s))}.
 }
 \examples{
 # An e-variable for ten coin flips at a time: the likelihood ratio of the
@@ -35,12 +38,13 @@ heads_in_ten <- function(x) {
   dbinom(sum(x), 10, 0.7) / dbinom(sum(x), 10, 0.5)
 }
 
-ep <- product_process(batch(heads_in_ten, size = 10))
+b <- batched(observations(), batch(heads_in_ten, size = 10))
+ep <- product_process(b)
 set.seed(1)
 update(ep, new_x = rbinom(25, 1, 0.7))
 
-n_pending(ep)   # five flips are waiting for the third batch
+n_pending(b)    # five flips are waiting for the third batch
 value(ep, Inf)  # one entry per flip, changing only when a batch completes
-batches(ep)
+batches(b)
 
 }
