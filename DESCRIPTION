@@ -11,7 +11,7 @@ License: GPL-3
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Imports:
-    S7,
+    S7 (>= 0.2.2),
     stats,
     utils
 Suggests:
@@ -22,10 +22,13 @@ Config/roxygen2/version: 8.1.2
 Collate: 
     'base_classes.R'
     'batch.R'
+    'stopping_rule.R'
+    'combine.R'
     'counter.R'
     'records.R'
-    'threshold_test.R'
     'product_process.R'
+    'sequential_test.R'
     'sources.R'
     'sprt.R'
+    'stopped.R'
     'zzz.R'

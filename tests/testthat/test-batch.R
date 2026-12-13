@@ -51,14 +51,14 @@ test_that("batching gives the same path however the data arrive", {
 })
 
 test_that("a batched rejection is timed at the completing observation", {
-  ep <- product_process(batch(function(x) 30, size = 4), alpha = 0.05)
+  ep <- product_process(batch(function(x) 30, size = 4))
 
   update(ep, new_x = 1:3)
-  expect_equal(decision(ep), "continue")
+  expect_equal(decision(level(ep)), "continue")
 
   update(ep, new_x = 4:6)
-  expect_equal(decision(ep), "reject_H0")
-  expect_equal(stopping_time(ep), 4)
+  expect_equal(decision(level(ep)), "reject_H0")
+  expect_equal(stopping_time(level(ep)), 4)
   expect_equal(n_obs(ep), 6)
 })
 

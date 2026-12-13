@@ -2,20 +2,20 @@
 % Please edit documentation in R/base_classes.R
 \name{value}
 \alias{value}
-\title{Get the statistic value(s)}
+\title{Get the value(s) of a process}
 \usage{
 value(process, n = 1L, ...)
 }
 \arguments{
-\item{process}{A process object}
+\item{process}{A process or a \code{\link[=sequential_test]{sequential_test()}}}
 
-\item{n}{Number of historical values to retrieve}
+\item{n}{Number of most recent values to retrieve; \code{Inf} for the whole path}
 
 \item{...}{Additional arguments passed to methods}
 }
 \value{
-The value(s) taken by the statistic
+The value(s) taken by the process
 }
 \description{
-Get the statistic value(s)
+Get the value(s) of a process
 }
