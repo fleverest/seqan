@@ -257,8 +257,38 @@ n_obs <- S7::new_generic("n_obs", "process", function(process, ...) {
 
 # The value after each observation so far, optionally on the log scale.
 path <- S7::new_generic("path", "process", function(process, log = FALSE, ...) {
+  begin_evaluation()
+  on.exit(end_evaluation())
   S7::S7_dispatch()
 })
+
+# One evaluation is everything worked out for a single outermost request for
+# a path. No data can arrive part-way through one, so a process that is
+# reached by several routes need only work its path out once: processes with
+# no data of their own remember their path for the evaluation they are in.
+evaluation <- new.env(parent = emptyenv())
+evaluation$depth <- 0L
+evaluation$id <- 0
+
+begin_evaluation <- function() {
+  if (evaluation$depth == 0L) {
+    evaluation$id <- evaluation$id + 1
+  }
+  evaluation$depth <- evaluation$depth + 1L
+  invisible(NULL)
+}
+
+end_evaluation <- function() {
+  evaluation$depth <- evaluation$depth - 1L
+  invisible(NULL)
+}
+
+# Run `expr`, which may ask for several paths, as one evaluation.
+as_one_evaluation <- function(expr) {
+  begin_evaluation()
+  on.exit(end_evaluation())
+  expr
+}
 
 S7::method(path, process) <- function(process, log = FALSE, ...) {
   values <- value(process, Inf)

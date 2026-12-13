@@ -1,15 +1,19 @@
 #' @include base_classes.R
 NULL
 
-#' Running mean and variance
+#' Running sum, mean and variance
 #'
 #' @description
-#' Processes that track the mean and the variance of the observations seen so
-#' far, updated as data arrive without going back over the earlier
-#' observations.
+#' Processes that track the sum, the mean and the variance of the values seen
+#' so far.
 #'
-#' - `running_mean()`: the mean of the observations so far.
+#' - `running_sum()`: the sum of the values so far.
+#' - `running_mean()`: their mean.
 #' - `running_variance()`: their variance.
+#'
+#' Each summarises either the data it is fed, directly or from a [stream], or
+#' another [process], such as [observations()] or scores made from them with
+#' [combine()].
 #'
 #' @details
 #' Both are computed with Welford's online algorithm, which stays accurate
@@ -21,14 +25,21 @@ NULL
 #' `n - 1`; multiply by `n / (n - 1)` to convert. It is zero after a single
 #' observation.
 #'
-#' Before any data the value of either process is `NaN`, as `mean(numeric(0))`
-#' is.
+#' Before any data the mean and the variance are `NaN`, as
+#' `mean(numeric(0))` is, and the sum is 0.
 #'
 #' Observations must be numeric and are taken one element at a time. Missing
 #' values are an error.
 #'
-#' @param stream Optional [stream] to fetch data from; `NULL` to feed data
-#'   directly with `update(process, new_x = data)`
+#' Fed with data, the mean and variance keep only their running totals, not
+#' the observations. A summary of another process is worked out from that
+#' process's values whenever it is asked for.
+#'
+#' @param x What to summarise: a [process], or a [stream] to fetch data from.
+#'   `NULL` (the default) to feed data directly with
+#'   `update(process, new_x = data)`.
+#' @param stream Optional [stream] to fetch data from, as an alternative to
+#'   giving it as `x`.
 #'
 #' @examples
 #' average <- running_mean()
@@ -54,7 +65,15 @@ NULL
 #' update(average)
 #' value(average, Inf)
 #'
-#' @name running
+#' # Summarise another process: the mean of scores made from the observations
+#' ballots <- observations()
+#' for_a <- combine(\(ballot) as.numeric(ballot == "a"), ballots)
+#' share <- running_mean(for_a)
+#' update(share, new_x = c("a", "b", "a", "a"))
+#' value(share, Inf)
+#'
+#' @name running_summaries
+#' @aliases running_sum running_mean running_variance
 NULL
 
 # State shared by the running summaries: the count, sum and mean so far, the
@@ -150,9 +169,7 @@ print_running <- function(x, label) {
   invisible(x)
 }
 
-#' @rdname running
-#' @export
-running_mean <- S7::new_class("running_mean",
+running_mean_leaf <- S7::new_class("running_mean",
   parent = process,
   constructor = function(stream = NULL) {
     S7::new_object(
@@ -166,27 +183,25 @@ running_mean <- S7::new_class("running_mean",
 
 #' @rdname update.process
 #' @usage NULL
-S7::method(update, running_mean) <- function(object, new_x = NULL, ...) {
+S7::method(update, running_mean_leaf) <- function(object, new_x = NULL, ...) {
   after <- advance_running(object, new_data(object, new_x))
   object@state$values <- c(object@state$values, after$means)
   invisible(object)
 }
 
-S7::method(reset, running_mean) <- function(object, ...) reset_running(object)
+S7::method(reset, running_mean_leaf) <- function(object, ...) reset_running(object)
 
-S7::method(value, running_mean) <- function(process, n = 1L, ...) {
+S7::method(value, running_mean_leaf) <- function(process, n = 1L, ...) {
   running_value(process, n)
 }
 
-S7::method(n_obs, running_mean) <- function(process, ...) process@state$n
+S7::method(n_obs, running_mean_leaf) <- function(process, ...) process@state$n
 
-S7::method(print, running_mean) <- function(x, ...) {
+S7::method(print, running_mean_leaf) <- function(x, ...) {
   print_running(x, "Running mean")
 }
 
-#' @rdname running
-#' @export
-running_variance <- S7::new_class("running_variance",
+running_variance_leaf <- S7::new_class("running_variance",
   parent = process,
   constructor = function(stream = NULL) {
     S7::new_object(
@@ -200,23 +215,23 @@ running_variance <- S7::new_class("running_variance",
 
 #' @rdname update.process
 #' @usage NULL
-S7::method(update, running_variance) <- function(object, new_x = NULL, ...) {
+S7::method(update, running_variance_leaf) <- function(object, new_x = NULL, ...) {
   after <- advance_running(object, new_data(object, new_x))
   object@state$values <- c(object@state$values, after$variances)
   invisible(object)
 }
 
-S7::method(reset, running_variance) <- function(object, ...) {
+S7::method(reset, running_variance_leaf) <- function(object, ...) {
   reset_running(object)
 }
 
-S7::method(value, running_variance) <- function(process, n = 1L, ...) {
+S7::method(value, running_variance_leaf) <- function(process, n = 1L, ...) {
   running_value(process, n)
 }
 
-S7::method(n_obs, running_variance) <- function(process, ...) process@state$n
+S7::method(n_obs, running_variance_leaf) <- function(process, ...) process@state$n
 
-S7::method(print, running_variance) <- function(x, ...) {
+S7::method(print, running_variance_leaf) <- function(x, ...) {
   print_running(x, "Running variance")
 }
 
@@ -244,7 +259,8 @@ S7::method(print, running_variance) <- function(x, ...) {
 #'
 #' @param pop_size The number of values in the population.
 #' @param pop_mean The mean of the whole population, known or hypothesised.
-#' @inheritParams running
+#' @inheritParams running_summaries
+#' @return A [process].
 #'
 #' @examples
 #' # An urn of 10 balls, half of them red under the null. Draw without
@@ -255,21 +271,28 @@ S7::method(print, running_variance) <- function(x, ...) {
 #' update(still_red, new_x = c(1, 1, 0, 1))
 #' value(still_red, Inf)  # share of red among the balls left, under the null
 #'
-#' @export
-remaining_mean <- S7::new_class("remaining_mean",
+#' @name remaining_mean
+NULL
+
+check_population <- function(pop_size, pop_mean) {
+  if (!is.numeric(pop_size) || length(pop_size) != 1L || is.na(pop_size) ||
+        pop_size < 1 || pop_size != trunc(pop_size)) {
+    stop("`pop_size` must be a positive whole number.", call. = FALSE)
+  }
+  if (!is.numeric(pop_mean) || length(pop_mean) != 1L || is.na(pop_mean)) {
+    stop("`pop_mean` must be a single number.", call. = FALSE)
+  }
+  invisible(pop_size)
+}
+
+remaining_mean_leaf <- S7::new_class("remaining_mean",
   parent = process,
   properties = list(
     pop_size = S7::class_integer,
     pop_mean = S7::class_numeric
   ),
   constructor = function(pop_size, pop_mean, stream = NULL) {
-    if (!is.numeric(pop_size) || length(pop_size) != 1L || is.na(pop_size) ||
-          pop_size < 1 || pop_size != trunc(pop_size)) {
-      stop("`pop_size` must be a positive whole number.")
-    }
-    if (!is.numeric(pop_mean) || length(pop_mean) != 1L || is.na(pop_mean)) {
-      stop("`pop_mean` must be a single number.")
-    }
+    check_population(pop_size, pop_mean)
     S7::new_object(
       S7::S7_object(),
       pop_size = as.integer(pop_size),
@@ -283,7 +306,7 @@ remaining_mean <- S7::new_class("remaining_mean",
 
 #' @rdname update.process
 #' @usage NULL
-S7::method(update, remaining_mean) <- function(object, new_x = NULL, ...) {
+S7::method(update, remaining_mean_leaf) <- function(object, new_x = NULL, ...) {
   new_x <- new_data(object, new_x)
   check_observations(new_x)
   state <- object@state
@@ -311,11 +334,11 @@ S7::method(update, remaining_mean) <- function(object, new_x = NULL, ...) {
   invisible(object)
 }
 
-S7::method(reset, remaining_mean) <- function(object, ...) {
+S7::method(reset, remaining_mean_leaf) <- function(object, ...) {
   reset_running(object)
 }
 
-S7::method(value, remaining_mean) <- function(process, n = 1L, ...) {
+S7::method(value, remaining_mean_leaf) <- function(process, n = 1L, ...) {
   values <- process@state$values
   if (n == 1L && length(values) == 0L) {
     return(process@pop_mean)
@@ -323,9 +346,9 @@ S7::method(value, remaining_mean) <- function(process, n = 1L, ...) {
   running_value(process, n)
 }
 
-S7::method(n_obs, remaining_mean) <- function(process, ...) process@state$n
+S7::method(n_obs, remaining_mean_leaf) <- function(process, ...) process@state$n
 
-S7::method(print, remaining_mean) <- function(x, ...) {
+S7::method(print, remaining_mean_leaf) <- function(x, ...) {
   cat("Mean of the unsampled part of a finite population\n")
   cat("Population: size", x@pop_size, ", mean", x@pop_mean, "\n")
   cat("Current value:", format(value(x), digits = 4), "\n")

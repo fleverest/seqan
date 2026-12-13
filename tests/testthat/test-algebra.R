@@ -1,0 +1,398 @@
+test_that("observations is the data as a process", {
+  x <- observations()
+  expect_identical(n_obs(x), 0L)
+  expect_identical(value(x), NA)
+  expect_identical(value(x, Inf), numeric(0))
+
+  update(x, new_x = c(1, 0, 1))
+  update(x, new_x = 1)
+  expect_equal(value(x, Inf), c(1, 0, 1, 1))
+  expect_equal(value(x), 1)
+  expect_equal(value(x, 2), c(1, 1))
+  expect_equal(n_obs(x), 4)
+
+  reset(x)
+  expect_identical(n_obs(x), 0L)
+})
+
+test_that("observations can be fed from a stream", {
+  ballots <- c(1, 2, 3)
+  x <- observations(stream(vector_source(ballots)))
+  update(x)
+  ballots <- c(ballots, 1, 1)
+  update(x)
+  expect_equal(value(x, Inf), c(1, 2, 3, 1, 1))
+
+  reset(x)
+  update(x)
+  expect_equal(n_obs(x), 5)
+})
+
+test_that("lag gives the value before each observation", {
+  x <- observations()
+  total <- running_sum(x)
+  before <- lag(total)
+
+  # Before any data, a lagged process is at the starting value of the other
+  expect_identical(value(before), 0)
+  expect_identical(value(before, Inf), numeric(0))
+
+  update(before, new_x = c(1, 0, 1, 1))
+  expect_equal(value(total, Inf), c(1, 1, 2, 3))
+  expect_equal(value(before, Inf), c(0, 1, 1, 2))
+  expect_equal(n_obs(before), 4)
+
+  expect_equal(value(lag(total, k = 2), Inf), c(0, 0, 1, 1))
+  expect_equal(value(lag(total, k = 9), Inf), c(0, 0, 0, 0))
+  expect_error(lag(total, k = 0), "positive whole number")
+})
+
+test_that("lag works on processes that receive data themselves", {
+  bets <- product_process(function(x) ifelse(x == 1, 2, 0.5))
+  before <- lag(bets)
+  update(before, new_x = c(1, 1, 0))
+
+  expect_equal(value(bets, Inf), c(2, 4, 2))
+  expect_equal(value(before, Inf), c(1, 2, 4))
+})
+
+test_that("combine applies a function at each observation", {
+  x <- observations()
+  a <- running_sum(x)
+  b <- combine(\(x) 10 * x, x)
+
+  smaller <- combine(min, a, b)
+  update(smaller, new_x = c(1, 0, 1, 1))
+  expect_equal(value(a, Inf), c(1, 1, 2, 3))
+  expect_equal(value(b, Inf), c(10, 0, 10, 10))
+  expect_equal(value(smaller, Inf), c(1, 0, 2, 3))
+})
+
+test_that("combine can call a vectorised function once", {
+  x <- observations()
+  a <- running_sum(x)
+  b <- combine(\(x) 10 * x, x, vectorised = TRUE)
+  calls <- 0L
+  counted <- function(a, b) {
+    calls <<- calls + 1L
+    pmin(a, b)
+  }
+  smaller <- combine(counted, a, b, vectorised = TRUE)
+  update(smaller, new_x = c(1, 0, 1, 1))
+  calls <- 0L
+
+  expect_equal(value(smaller, Inf), c(1, 0, 2, 3))
+  expect_equal(calls, 1L)
+
+  # min is not vectorised: it gives one number for four observations
+  collapsed <- combine(min, a, b, vectorised = TRUE)
+  expect_error(value(collapsed), "1 values for 4 observations")
+})
+
+test_that("combine takes its processes in order, by name, or as a list", {
+  x <- observations()
+  one <- combine(\(x) x + 1, x)
+  ten <- combine(\(x) x * 10, x)
+  update(x, new_x = c(1, 2))
+
+  expect_equal(value(combine(\(a, b) a - b, one, ten), Inf), c(-8, -17))
+  expect_equal(value(combine(\(a, b) a - b, b = one, a = ten), Inf), c(8, 17))
+  expect_equal(value(combine(\(a, b) a - b, list(one, ten)), Inf), c(-8, -17))
+})
+
+test_that("combine starts from the starting values of its processes", {
+  x <- observations()
+  ratio <- combine(\(sum, n) (5 + sum) / (10 + n), running_sum(x), counter(x))
+  expect_equal(value(ratio), 0.5)
+
+  # No starting value can be worked out from the data alone
+  expect_identical(value(combine(\(x) x + 1, x)), NA_real_)
+})
+
+test_that("combine works on the rows of tabular observations", {
+  rows <- observations()
+  share <- combine(\(row) row$a / (row$a + row$b), rows)
+  update(share, new_x = data.frame(a = c(3, 1), b = c(1, 1)))
+  update(share, new_x = data.frame(a = 0, b = 4))
+  expect_equal(value(share, Inf), c(0.75, 0.5, 0))
+})
+
+test_that("combine checks what it is given and what f returns", {
+  x <- observations()
+  expect_error(combine(1, x), "must be a function")
+  expect_error(combine(sum), "at least one process")
+  expect_error(combine(sum, 1), "must be a process")
+
+  pair <- combine(\(x) c(x, x), x)
+  update(pair, new_x = 1:2)
+  expect_error(value(pair), "single value at each observation")
+})
+
+test_that("running folds a function over a process", {
+  x <- observations()
+  recent <- running(x, \(mean, x) 0.5 * mean + 0.5 * x, start = 1)
+  expect_identical(value(recent), 1)
+
+  update(recent, new_x = c(0, 1, 1))
+  expect_equal(value(recent, Inf), c(0.5, 0.75, 0.875))
+  expect_error(running(1, sum, start = 0), "must be a process")
+})
+
+test_that("summaries of a process match the ones fed directly", {
+  data <- c(1.5, 2.5, 1.7, 1.0, 1.2, 2.1, 1.4, 1.8)
+  x <- observations()
+  update(x, new_x = data)
+
+  fed <- list(running_mean(), running_variance(), counter(),
+              remaining_mean(pop_size = 20, pop_mean = 1.5))
+  built <- list(running_mean(x), running_variance(x), counter(x),
+                remaining_mean(x, pop_size = 20, pop_mean = 1.5))
+  for (i in seq_along(fed)) {
+    update(fed[[i]], new_x = data)
+    expect_equal(value(built[[i]], Inf), value(fed[[i]], Inf))
+    reset(fed[[i]])
+  }
+  expect_equal(value(running_sum(x), Inf), cumsum(data))
+
+  # ... and start from the same place
+  reset(x)
+  for (i in seq_along(fed)) {
+    expect_equal(value(built[[i]]), value(fed[[i]]))
+  }
+  expect_identical(value(running_sum(x)), 0)
+})
+
+test_that("running_sum can be fed directly or from a stream", {
+  total <- running_sum()
+  update(total, new_x = c(1, 2, 3))
+  expect_equal(value(total, Inf), c(1, 3, 6))
+
+  data <- c(4, 5)
+  streamed <- running_sum(stream(vector_source(data)))
+  update(streamed)
+  expect_equal(value(streamed), 9)
+})
+
+test_that("summaries say what they cannot summarise", {
+  x <- observations()
+  expect_error(running_mean("a"), "process or a stream")
+  expect_error(
+    running_mean(x, stream = stream(vector_source(c(1, 2)))),
+    "cannot also have a stream"
+  )
+
+  update(x, new_x = c("a", "b"))
+  expect_error(value(running_sum(x)), "process of numbers")
+
+  y <- observations()
+  left <- remaining_mean(y, pop_size = 2, pop_mean = 0.5)
+  update(left, new_x = c(1, 0))
+  expect_identical(value(left), NaN)
+  update(left, new_x = 1)
+  expect_error(value(left), "population holds only 2")
+})
+
+test_that("product_process takes its factors from a process", {
+  x <- observations()
+  factor <- combine(\(x) ifelse(x == 1, 1.4, 0.6), x)
+  bets <- product_process(factor)
+
+  expect_identical(value(bets), 1)
+  expect_identical(value(bets, Inf), numeric(0))
+
+  data <- c(1, 1, 0, 1)
+  update(bets, new_x = data)
+  expect_equal(value(bets, Inf), cumprod(c(1.4, 1.4, 0.6, 1.4)))
+  expect_equal(value(bets, log = TRUE), sum(log(c(1.4, 1.4, 0.6, 1.4))))
+  expect_equal(n_obs(bets), 4)
+  expect_equal(n_pending(bets), 0)
+  expect_null(outcomes(bets))
+
+  # The same thing as a product process given the function directly
+  plain <- product_process(function(x) ifelse(x == 1, 1.4, 0.6))
+  update(plain, new_x = data)
+  expect_equal(value(bets, Inf), value(plain, Inf))
+
+  reset(bets)
+  expect_identical(value(bets), 1)
+  expect_identical(n_obs(x), 0L)
+})
+
+test_that("a product of a factor process is absorbed by an infinite factor", {
+  x <- observations()
+  bets <- product_process(combine(\(x) c(2, Inf, 0, 3)[x], x))
+  update(bets, new_x = 1:4)
+  expect_equal(value(bets, Inf), c(2, Inf, Inf, Inf))
+})
+
+test_that("a product of a factor process checks its factors", {
+  x <- observations()
+  data <- c(1, 2)
+  expect_error(
+    product_process(combine(identity, x), stream = stream(vector_source(data))),
+    "cannot have a stream"
+  )
+  negative <- product_process(combine(\(x) -x, x))
+  update(negative, new_x = 1)
+  expect_error(value(negative), "non-negative")
+
+  undefined <- product_process(combine(\(x) x / x, x))
+  update(undefined, new_x = 0)
+  expect_error(value(undefined), "missing or undefined")
+})
+
+test_that("every part of a graph is fed once, whichever part is updated", {
+  x <- observations()
+  total <- running_sum(x)
+  doubled <- combine(\(a, b) a + b, total, total)
+
+  # Updating a part reaches the shared observations, so the rest keeps step
+  update(total, new_x = c(1, 2))
+  expect_equal(value(doubled, Inf), c(2, 6))
+  update(doubled, new_x = 3)
+  expect_equal(value(x, Inf), c(1, 2, 3))
+  expect_equal(value(doubled, Inf), c(2, 6, 12))
+})
+
+test_that("processes fed separately must keep the same clock", {
+  a <- running_sum()
+  b <- running_sum()
+  both <- combine(sum, a, b)
+  update(a, new_x = 1)
+  expect_error(value(both), "different numbers of observations")
+})
+
+test_that("values follow the data through updates and resets", {
+  x <- observations()
+  total <- running_sum(x)
+  twice <- combine(\(a, b) a + b, total, lag(total))
+
+  update(twice, new_x = c(1, 2))
+  expect_equal(value(twice, Inf), c(1, 4))
+  update(twice, new_x = 3)
+  expect_equal(value(twice, Inf), c(1, 4, 9))
+
+  # The same number of observations, but different ones
+  reset(twice)
+  update(twice, new_x = c(5, 5, 5))
+  expect_equal(value(twice, Inf), c(5, 15, 25))
+})
+
+test_that("an error part-way leaves later evaluations working", {
+  x <- observations()
+  fussy <- combine(\(x) if (x < 0) stop("bad value") else x, x)
+  update(fussy, new_x = c(1, -1))
+  expect_error(value(fussy), "bad value")
+
+  reset(fussy)
+  update(fussy, new_x = c(1, 2))
+  expect_equal(value(fussy, Inf), c(1, 2))
+  expect_equal(seqan:::evaluation$depth, 0L)
+})
+
+test_that("min_process and mean_process take a list", {
+  x <- observations()
+  parts <- list(combine(\(x) x + 1, x), combine(\(x) 3 - x, x))
+  update(x, new_x = c(0, 2))
+
+  expect_equal(value(min_process(parts), Inf), c(1, 1))
+  expect_equal(value(mean_process(parts), Inf), c(2, 2))
+  expect_error(min_process(list(parts[[1]])), "at least two")
+})
+
+# --- ALPHA and a plurality audit, as in the vignette ---------------------------
+
+shrunk_mean <- function(x, eta0, d = 100) {
+  combine(\(sum, n) (d * eta0 + sum) / (d + n), running_sum(x), counter(x))
+}
+
+alpha_term <- function(x, m, eta, u = 1) {
+  term <- ifelse(x == 0, 0, x / m) * (eta - m) / (u - m) + (u - eta) / (u - m)
+  term[m > u] <- 1
+  term[m < 0] <- Inf
+  term
+}
+
+alpha_mart <- function(x, eta0, N, t = 1 / 2, u = 1, eps = 1e-6) {
+  m <- lag(remaining_mean(x, pop_size = N, pop_mean = t))
+  eta <- lag(shrunk_mean(x, eta0 = eta0))
+  eta <- combine(\(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), eta, m)
+  product_process(combine(alpha_term, x, m, eta))
+}
+
+# ALPHA written out as a loop, for comparison
+alpha_by_hand <- function(x, eta0, N, t = 1 / 2, d = 100, eps = 1e-6) {
+  wealth <- 1
+  path <- numeric(length(x))
+  seen <- 0
+  for (j in seq_along(x)) {
+    m <- (N * t - seen) / (N - j + 1)
+    eta <- min(max((d * eta0 + seen) / (d + j - 1), m + eps), 1 - eps)
+    wealth <- wealth * (x[j] / m * (eta - m) / (1 - m) + (1 - eta) / (1 - m))
+    path[j] <- wealth
+    seen <- seen + x[j]
+  }
+  path
+}
+
+test_that("ALPHA built from processes matches ALPHA written as a loop", {
+  set.seed(11)
+  scores <- sample(rep(c(1, 0), c(560, 440)))[1:400]
+
+  mart <- alpha_mart(observations(), eta0 = 0.56, N = 1000)
+  update(mart, new_x = scores[1:150])
+  update(mart, new_x = scores[151:400])
+
+  expect_equal(value(mart, Inf), alpha_by_hand(scores, 0.56, N = 1000))
+  expect_identical(
+    stopping_time(above(20), mart),
+    which(alpha_by_hand(scores, 0.56, N = 1000) >= 20)[1]
+  )
+})
+
+test_that("ALPHA recognises a null that has become impossible", {
+  # Three balls, null mean 1/3: a second 1 cannot happen under the null
+  mart <- alpha_mart(observations(), eta0 = 0.9, N = 3, t = 1 / 3)
+  update(mart, new_x = c(1, 1))
+  expect_equal(value(mart), Inf)
+})
+
+test_that("a plurality audit is the minimum of stopped pairwise martingales", {
+  assorter <- function(winner, loser) {
+    \(ballot) (1 + (ballot == winner) - (ballot == loser)) / 2
+  }
+  N <- 2000
+  reported <- c(0.5, 0.3, 0.2)
+  reached <- above(20)
+
+  ballots <- observations()
+  pairwise <- lapply(2:3, function(loser) {
+    scores <- combine(assorter(1, loser), ballots)
+    eta0 <- (1 + reported[1] - reported[loser]) / 2
+    stopped(alpha_mart(scores, eta0 = eta0, N = N), stopping_time = reached)
+  })
+  audit <- sequential_test(min_process(pairwise), reject = reached)
+
+  set.seed(3)
+  drawn <- sample(rep(1:3, N * reported))[1:600]
+  update(audit, new_x = drawn[1:12])
+  expect_equal(decision(audit), "continue")
+  update(audit, new_x = drawn[13:600])
+
+  by_hand <- lapply(2:3, function(loser) {
+    path <- alpha_by_hand(
+      assorter(1, loser)(drawn), (1 + reported[1] - reported[loser]) / 2, N
+    )
+    stop_at <- which(path >= 20)[1]
+    if (!is.na(stop_at)) path[stop_at:length(path)] <- path[stop_at]
+    list(path = path, stop_at = stop_at)
+  })
+  expect_equal(value(audit, Inf), pmin(by_hand[[1]]$path, by_hand[[2]]$path))
+  expect_equal(decision(audit), "reject_H0")
+  expect_equal(
+    stopping_time(audit),
+    max(by_hand[[1]]$stop_at, by_hand[[2]]$stop_at)
+  )
+  # One set of ballots feeds both martingales
+  expect_equal(n_obs(ballots), 600)
+})

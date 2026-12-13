@@ -98,8 +98,10 @@ outcome <- function(test) {
   first <- function(rule) {
     if (is.null(rule)) NA_integer_ else as.integer(rule@first(test@process))
   }
-  rejected <- first(test@reject)
-  accepted <- first(test@accept)
+  as_one_evaluation({
+    rejected <- first(test@reject)
+    accepted <- first(test@accept)
+  })
 
   if (is.na(rejected) && is.na(accepted)) {
     return(list(decision = "continue", time = NA_integer_))

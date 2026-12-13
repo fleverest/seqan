@@ -11,7 +11,7 @@ min_process(...)
 mean_process(..., weights = NULL)
 }
 \arguments{
-\item{...}{Two or more \link{process} objects}
+\item{...}{Two or more \link{process} objects, or a single list of them}
 
 \item{weights}{For \code{mean_process()}, one non-negative weight per component,
 summing to 1. Equal weights by default.}

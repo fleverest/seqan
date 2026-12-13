@@ -57,7 +57,7 @@ NULL
 #'
 #' `value()` accepts `log = TRUE`.
 #'
-#' @param ... Two or more [process] objects
+#' @param ... Two or more [process] objects, or a single list of them
 #' @param weights For `mean_process()`, one non-negative weight per component,
 #'   summing to 1. Equal weights by default.
 #'
@@ -95,6 +95,16 @@ NULL
 #'
 #' @name combine_processes
 NULL
+
+# The components given as `...`, or as a single list.
+component_list <- function(...) {
+  processes <- list(...)
+  if (length(processes) == 1L && is.list(processes[[1L]]) &&
+        !S7::S7_inherits(processes[[1L]])) {
+    processes <- processes[[1L]]
+  }
+  processes
+}
 
 check_components <- function(processes) {
   if (length(processes) < 2L) {
@@ -147,7 +157,7 @@ min_process <- S7::new_class("min_process",
   parent = process,
   properties = list(processes = S7::class_list),
   constructor = function(...) {
-    processes <- list(...)
+    processes <- component_list(...)
     check_components(processes)
     S7::new_object(
       S7::S7_object(),
@@ -168,7 +178,7 @@ mean_process <- S7::new_class("mean_process",
     weights = S7::class_numeric
   ),
   constructor = function(..., weights = NULL) {
-    processes <- list(...)
+    processes <- component_list(...)
     check_components(processes)
     weights <- check_weights(weights, length(processes))
     S7::new_object(

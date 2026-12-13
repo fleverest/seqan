@@ -520,6 +520,35 @@ must be fixed in advance: this is a bettor who splits their wealth between the
 components once and lets each share ride. Rebalancing between components as
 the data come in is a different construction, which seqan does not offer yet.
 
+### Building a test from other processes
+
+A factor does not have to be a function of the data alone. It can be a process
+built from other processes: the data themselves (`observations()`), running
+summaries of them, the value of a process before each observation (`lag()`),
+and functions of several processes at once (`combine()`).
+
+Here is the plug-in bettor from above written that way. The guess at the
+chance of heads is a process, and the bet uses it as it stood before each
+flip.
+
+```{r}
+flip <- observations()
+guess <- combine(
+  \(heads, n) (heads + 1) / (n + 2),
+  running_sum(flip), counter(flip)
+)
+bet <- combine(\(flip, p) ifelse(flip == 1, 2 * p, 2 * (1 - p)), flip, lag(guess))
+
+built <- product_process(bet)
+update(built, new_x = flips)
+
+all.equal(value(built, Inf), value(learned, Inf))
+```
+
+`vignette("building-test-processes")` uses the same pieces to build the ALPHA
+martingale for sampling without replacement, and then a risk-limiting audit of
+a plurality election, with a diagram of each.
+
 ### Using e-variables from other packages
 
 An e-variable is any function from a batch of records to their e-values, and a

@@ -218,7 +218,7 @@ test_that("product_process can be fed from a stream", {
 test_that("product_process checks its arguments", {
   expect_error(product_process(), "exactly one")
   expect_error(product_process(lr, conditional = function(ep) lr), "exactly one")
-  expect_error(product_process(1), "function or a batch")
+  expect_error(product_process(1), "function, a batch")
   expect_error(product_process(conditional = 1), "must be a function")
 })
 

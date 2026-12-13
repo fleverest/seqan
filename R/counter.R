@@ -1,11 +1,14 @@
+#' @include base_classes.R records.R
+NULL
+
 #' Counter
 #'
 #' @description
 #' A simple process that counts the number of records seen so far: the
 #' elements of a vector, or the rows of a matrix or data frame.
-#' 
-#' @param stream Optional [stream] to fetch data from; `NULL` to feed data
-#'   directly with `update(counter, new_x = data)`
+#'
+#' @inheritParams running_summaries
+#' @return A [process].
 #' 
 #' @examples
 #' 
@@ -13,8 +16,10 @@
 #' update(n_seen, new_x = c(1, 2, 3))
 #' value(n_seen)
 #' 
-#' @export
-counter <- S7::new_class("counter",
+#' @name counter
+NULL
+
+counter_leaf <- S7::new_class("counter",
   parent = process,
   constructor = function(stream = NULL) {
     state <- new.env(parent = emptyenv())
@@ -31,7 +36,7 @@ counter <- S7::new_class("counter",
 
 #' @rdname update.process
 #' @usage NULL
-S7::method(update, counter) <- function(object, new_x = NULL, ...) {
+S7::method(update, counter_leaf) <- function(object, new_x = NULL, ...) {
   process <- object
   new_x <- new_data(process, new_x)
 
@@ -47,7 +52,7 @@ S7::method(update, counter) <- function(object, new_x = NULL, ...) {
   invisible(process)
 }
 
-S7::method(reset, counter) <- function(object, ...) {
+S7::method(reset, counter_leaf) <- function(object, ...) {
   # Reset count to zero
   object@state$n <- 0L
   object@state$values <- integer(0)
@@ -60,7 +65,7 @@ S7::method(reset, counter) <- function(object, ...) {
   invisible(object)
 }
 
-S7::method(print, counter) <- function(x, ...) {
+S7::method(print, counter_leaf) <- function(x, ...) {
   cat("Counter\n")
   cat("Number of observations:", x@state$n, "\n")
   if (!is.null(x@stream)) {
@@ -71,7 +76,7 @@ S7::method(print, counter) <- function(x, ...) {
   invisible(x)
 }
 
-S7::method(value, counter) <- function(process, n = 1L, ...) {
+S7::method(value, counter_leaf) <- function(process, n = 1L, ...) {
   # The count so far, which is zero before any data
   if (n == 1L) {
     return(process@state$n)
@@ -79,6 +84,6 @@ S7::method(value, counter) <- function(process, n = 1L, ...) {
   tail(process@state$values, n = n)
 }
 
-S7::method(n_obs, counter) <- function(process, ...) {
+S7::method(n_obs, counter_leaf) <- function(process, ...) {
   process@state$n
 }
