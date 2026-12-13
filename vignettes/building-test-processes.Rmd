@@ -29,6 +29,8 @@ uses them twice:
 In both cases a diagram of the processes is shown next to the code, and the
 two have the same shape.
 
+`vignette("notation")` sets out the mathematics each function stands for.
+
 ## The building blocks
 
 A *process* has a value after each observation. The simplest one is the data
