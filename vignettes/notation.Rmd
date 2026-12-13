@@ -59,11 +59,10 @@ says how much data went in, not when the value is used.
 | `B <- running_mean(A)` | $B_t = \frac{1}{t} \sum_{i \le t} A_i$ |
 | `V <- running_variance(A)` | $V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2$, with $B$ the running mean |
 | `R <- remaining_mean(A, pop_size = N, pop_mean = mu)` | $R_t = \dfrac{N \mu - \sum_{i \le t} A_i}{N - t}$ |
-| `M <- product_process(F)` | $M_0 = 1, \quad M_t = \prod_{i \le t} F_i$ |
-| `M <- product_process(f, x = A)` | $M_0 = 1, \quad M_t = \prod_{i \le t} f(A_i)$ |
-| `S <- stopped(M, stopping_time = tau)` | $S_t = M_{t \wedge \tau}$ |
-| `L <- min_process(M1, M2)` | $L_t = \min\{M^{(1)}_t, M^{(2)}_t\}$ |
-| `W <- mean_process(M1, M2, weights = w)` | $W_t = w_1 M^{(1)}_t + w_2 M^{(2)}_t$ |
+| `B <- product_process(A)` | $B_0 = 1, \quad B_t = \prod_{i \le t} A_i$ |
+| `B <- stopped(A, stopping_time = tau)` | $B_t = A_{t \wedge \tau}$ |
+| `C <- min_process(A, B)` | $C_t = \min\{A_t, B_t\}$ |
+| `C <- mean_process(A, B, weights = w)` | $C_t = w_1 A_t + w_2 B_t$ |
 
 Each row names its result, so the left side reads as the right: the process
 assigned in the code is the one defined by the formula.
@@ -75,8 +74,9 @@ A few notes on the table.
   mathematics is the same; `f` is simply handed all the values at once.
 - `remaining_mean()` is the mean of what is left of a population of $N$ values
   with mean $\mu$, once $A_1, \dots, A_t$ have been removed from it.
-- `product_process(f)` with no `x` is the product of $f(X_i)$: the factor is
-  applied to the data directly.
+- `product_process(f)` with a function `f` is the product of $f(X_i)$, the
+  factor applied to the data directly. It is the same process as
+  `product_process(combine(f, X))`.
 
 Each row can be checked by typing it in:
 
