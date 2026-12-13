@@ -34,89 +34,72 @@ remotes::install_github("fleverest/seqan")
 
 ## A sequential test in a few lines
 
-Is a coin fair? Bet against it: stake 40% of your wealth on heads at each
-flip. If the coin is fair your wealth is unlikely ever to reach 20, so
-reaching it rejects fairness at the 5% level, however long you keep flipping.
+Is a coin fair? Bet against it. Start with \$1 and stake 40% of your wealth on
+heads at each flip. If the coin is fair, you are unlikely to turn that \$1 into
+\$20: by Ville's inequality this happens at most 5% of the time, however long
+you keep flipping. So reaching \$20 rejects fairness at the 5% level.
 
 ```{r}
 stake_40 <- function(x) ifelse(x == 1, 1.4, 0.6)
 
 wealth <- product_process(stake_40)
-test <- sequential_test(wealth, reject = above(1 / 0.05))
+test <- sequential_test(wealth, reject = above(20))
 
 set.seed(1)
 flips <- rbinom(200, 1, 0.7)
 update(test, new_x = flips[1:20])
 decision(test)
 
-update(test, new_x = flips[21:200])   # more data, whenever they arrive
+update(test, new_x = flips[21:50])   # more data, whenever they arrive
 decision(test)
 stopping_time(test)
 ```
 
-```{r wealth, echo = FALSE, fig.alt = "Wealth over 200 flips on a log scale, crossing the rejection threshold of 20."}
+```{r wealth, echo = FALSE, fig.alt = "Wealth in dollars over 50 flips on a log scale, starting at 1 and crossing the rejection threshold of 20."}
 op <- par(mar = c(4, 4, 0.5, 0.5))
 plot(
-  value(wealth, Inf), type = "l", log = "y", col = "#2c6f9b", lwd = 1.5,
-  xlab = "Flips", ylab = "Wealth", las = 1
+  0:50, c(1, value(wealth, Inf)), type = "l", log = "y", col = "#2c6f9b",
+  lwd = 1.5, xlab = "Flips", ylab = "Wealth ($)", las = 1
 )
 abline(h = 20, lty = 2, col = "grey40")
 abline(v = stopping_time(test), lty = 3, col = "grey40")
 par(op)
 ```
 
-## Build a test like a formula
+## Learning to bet
 
-Processes combine with ordinary arithmetic. Here the stake is learned from
-the flips so far, with no need to know the bias in advance:
+Staking 40% is a good bet only if you already know the coin favours heads
+that strongly. The stake can be learned instead: estimate the chance of heads
+from the flips so far, and bet accordingly.
 
 ```{r}
 flip  <- observations()
-guess <- (1 + running_sum(flip)) / (2 + counter(flip))   # chance of heads so far
-bet   <- combine(\(flip, p) ifelse(flip == 1, 2 * p, 2 * (1 - p)), flip, lag(guess))
+p_hat <- (1 + running_sum(flip)) / (2 + counter(flip))   # chance of heads so far
+bet   <- combine(\(flip, p) ifelse(flip == 1, 2 * p, 2 * (1 - p)), flip, lag(p_hat))
 
-learned <- sequential_test(product_process(bet), reject = above(1 / 0.05))
+learned <- sequential_test(product_process(bet), reject = above(20))
 update(learned, new_x = flips)
 stopping_time(learned)
 ```
 
-`lag(guess)` is the guess as it stood *before* each flip, which is what makes
-the bet fair. `predictable()` checks that a quantity uses only the past:
+Processes such as `p_hat` are built from one another with ordinary arithmetic
+and kept up to date as data arrive. `lag(p_hat)` is the estimate as it stood
+*before* each flip, which is what makes the bet fair, and `predictable()`
+checks that a quantity uses only the past:
 
 ```{r}
-predictable(guess)
-predictable(lag(guess))
+predictable(p_hat)
+predictable(lag(p_hat))
 ```
-
-## What else is in the box
-
-- **Running summaries** that stay up to date: `running_mean()`,
-  `running_variance()`, `running_sum()`, `counter()`, and `remaining_mean()`
-  for sampling without replacement.
-- **Stopping rules** that compose: `above(20) | after(500)`, and `stopped()`
-  to freeze a process at a stopping time.
-- **Batches**: `batched()` scores observations several at a time, with a
-  batch size and an alternative that can be chosen from the data so far.
-- **Several hypotheses at once**: `min_process()` and `mean_process()` combine
-  e-processes, for instance into a risk-limiting audit of an election.
-- **Streams**: a process can fetch its own data from a vector or a file as it
-  grows, with `update(test)`.
-- **Wald's SPRT**: `sprt()`.
-- **Speed**: values are worked out once and extended as data arrive, so
-  feeding one observation at a time stays cheap.
-
-An e-variable is an ordinary function of the data, so one built elsewhere,
-for instance by [ripr](https://github.com/fleverest/ripr), can be passed in.
 
 ## Where to go next
 
 - [Getting started](https://fleverest.github.io/seqan/articles/seqan.html)
-  walks through sources, streams, processes and tests, with betting examples
-  (`vignette("seqan")`).
+  walks through sources, streams, processes and tests, with more betting
+  examples (`vignette("seqan")`).
 - [Building test processes](https://fleverest.github.io/seqan/articles/building-test-processes.html)
-  builds the ALPHA martingale and a risk-limiting audit of a plurality
-  election from smaller processes, with a diagram of each
-  (`vignette("building-test-processes")`).
+  builds a risk-limiting audit of an election from smaller processes, with a
+  diagram of each step (`vignette("building-test-processes")`).
 - [Notation](https://fleverest.github.io/seqan/articles/notation.html) gives
   the mathematics that each function stands for, side by side with the code
   (`vignette("notation")`).
