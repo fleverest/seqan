@@ -40,7 +40,7 @@ NULL
 #' @name plot.process
 #' @aliases plot.sequential_test
 #' @importFrom graphics plot
-#' @usage plot(x, ...)
+#' @usage NULL
 NULL
 
 plot_path <- function(x, thresholds = numeric(), ...) {

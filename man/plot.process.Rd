@@ -4,9 +4,6 @@
 \alias{plot.process}
 \alias{plot.sequential_test}
 \title{Plot the path of a process or a test}
-\usage{
-plot(x, ...)
-}
 \arguments{
 \item{x}{A \link{process} or a \code{\link[=sequential_test]{sequential_test()}}.}
 
