@@ -53,8 +53,8 @@ says how much data went in, not when the value is used.
 | `C <- combine(f, A, B)` | $C_t = f(A_t, B_t)$ |
 | `B <- lag(A)` | $B_t = A_{t-1}$ |
 | `B <- lag(A, k = 2)` | $B_t = A_{t-2}$ |
-| `S <- running(A, f, start = s)` | $S_0 = s, \quad S_t = f(S_{t-1}, A_t)$ |
 | `C <- counter(A)` | $C_t = t$ |
+| `S <- running(A, f, start = s)` | $S_0 = s, \quad S_t = f(S_{t-1}, A_t)$ |
 | `S <- running_sum(A)` | $S_t = \sum_{i \le t} A_i$ |
 | `B <- running_mean(A)` | $B_t = \frac{1}{t} \sum_{i \le t} A_i$ |
 | `V <- running_variance(A)` | $V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2$, with $B$ the running mean |
