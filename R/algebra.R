@@ -262,13 +262,17 @@ derived_process <- S7::new_class("derived_process",
   properties = list(
     inputs = S7::class_list,
     compute = S7::class_function,
-    start = S7::class_function
+    start = S7::class_function,
+    # "inputs": predictable when every input is; "always": whatever they are
+    predictable = S7::class_character
   )
 )
 
-derive <- function(inputs, compute, start, description) {
+derive <- function(inputs, compute, start, description,
+                   predictable = "inputs") {
   derived_process(
     inputs = inputs,
+    predictable = predictable,
     compute = compute,
     start = start,
     stream = NULL,
@@ -463,7 +467,8 @@ S7::method(lag, process) <- function(x, k = 1L, ...) {
   derive(
     list(x), compute,
     start = function(initials) initials[[1L]],
-    description = paste0(x@description, ", lagged")
+    description = paste0(x@description, ", lagged"),
+    predictable = "always"
   )
 }
 
@@ -490,6 +495,11 @@ running <- function(x, f, start) {
     start = function(initials) start,
     description = "Running summary"
   )
+}
+
+# Predictable when built only from predictable processes, or always (a lag)
+S7::method(predictable, derived_process) <- function(process, ...) {
+  identical(process@predictable, "always") || all_predictable(process@inputs)
 }
 
 # Minimum and weighted mean of several processes ------------------------------
@@ -628,6 +638,10 @@ weighted_sum <- function(values, weights) {
 # each class in turn, not for a union of the two, which older versions of S7
 # do not accept for S3 generics such as update().
 for (combined in list(min_process, mean_process)) {
+  S7::method(predictable, combined) <- function(process, ...) {
+    all_predictable(process@processes)
+  }
+
   S7::method(update, combined) <- function(object, new_x = NULL, ...) {
     update_leaves(object, new_x)
   }

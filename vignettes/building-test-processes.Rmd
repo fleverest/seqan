@@ -92,7 +92,8 @@ has no guarantee.
 
 `lag()` is how that rule is written down. `running_mean(x)` includes the
 current observation; `lag(running_mean(x))` does not. When a quantity is used
-to decide a bet, it should appear lagged.
+to decide a bet, it should appear lagged. `predictable()` checks it: it is
+`TRUE` for a process built only from lagged ones.
 
 ## One ALPHA martingale
 

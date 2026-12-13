@@ -497,12 +497,14 @@ running_moments <- function(values) {
   list(means = means, variances = cumsum(growth) / counts)
 }
 
-summarise_process <- function(x, summarise, start, description) {
+summarise_process <- function(x, summarise, start, description,
+                              predictable = "inputs") {
   derive(
     list(x),
     compute = function(paths) summarise(paths[[1L]]),
     start = function(initials) start,
-    description = description
+    description = description,
+    predictable = predictable
   )
 }
 
@@ -597,6 +599,11 @@ counter <- function(x = NULL, stream = NULL) {
   summarise_process(
     input$process,
     function(values) seq_len(n_records(values)),
-    start = 0L, description = "Data point counter"
+    start = 0L, description = "Data point counter",
+    # The count does not depend on what was observed
+    predictable = "always"
   )
 }
+
+# The count does not depend on what was observed
+S7::method(predictable, counter_leaf) <- function(process, ...) TRUE

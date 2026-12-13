@@ -93,6 +93,11 @@ S7::method(stopping_time, stopped) <- function(x, ...) {
   as.integer(x@stopping_time@first(x@process))
 }
 
+# Whether the stopping time has passed is known from the earlier values
+S7::method(predictable, stopped) <- function(process, ...) {
+  predictable(process@process)
+}
+
 S7::method(value, stopped) <- function(process, n = 1L, log = FALSE, ...) {
   value_from_path(process, n = n, log = log)
 }
