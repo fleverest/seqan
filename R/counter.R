@@ -1,7 +1,8 @@
 #' Counter
 #'
 #' @description
-#' A simple process that counts the number of data points seen so far.
+#' A simple process that counts the number of records seen so far: the
+#' elements of a vector, or the rows of a matrix or data frame.
 #' 
 #' @param stream Optional [stream] to fetch data from; `NULL` to feed data
 #'   directly with `update(counter, new_x = data)`
@@ -34,7 +35,7 @@ S7::method(update, counter) <- function(object, new_x = NULL, ...) {
   process <- object
   new_x <- new_data(process, new_x)
 
-  new_len <- length(new_x)
+  new_len <- n_records(new_x)
 
   # Update statistics
   process@state$values <- c(

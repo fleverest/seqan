@@ -12,7 +12,7 @@ get_length(source, ...)
 \item{...}{Additional arguments passed to methods}
 }
 \value{
-Integer length of data source
+The number of records in the data source
 }
 \description{
 Get current length of source

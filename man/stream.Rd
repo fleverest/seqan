@@ -21,7 +21,9 @@ process, maintaining state about position and optionally transforming records.
 A stream:
 \itemize{
 \item Wraps a data_source and tracks the current position
-\item Optionally transforms records via a transformation function
+\item Optionally transforms records via a transformation function, which is
+given each batch of fetched records (a vector, or a matrix or data frame
+with one record per row) and returns what the process should receive
 \item Provides a stateful interface for fetching unseen data
 }
 

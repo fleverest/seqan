@@ -43,3 +43,37 @@ test_that("reset rewinds a stream", {
   reset(s)
   expect_equal(fetch(s), 1:3)
 })
+
+test_that("fetch advances by rows for tabular data", {
+  counts <- rbind(c(3, 1), c(2, 2))
+  s <- stream(vector_source(counts))
+
+  expect_equal(fetch(s), counts)
+  expect_equal(dim(fetch(s)), c(0L, 2L))
+
+  counts <- rbind(counts, c(0, 4), c(1, 3))
+  expect_equal(fetch(s), rbind(c(0, 4), c(1, 3)))
+  expect_equal(dim(fetch(s)), c(0L, 2L))
+})
+
+test_that("the cursor counts records before they are transformed", {
+  # Each row becomes a single number, so the transformed batch is shorter
+  # than the number of cells and a different shape from the rows
+  counts <- rbind(c(3, 1), c(2, 2), c(0, 4))
+  shares <- stream(
+    vector_source(counts),
+    transform_records = function(x) x[, 1] / rowSums(x)
+  )
+
+  expect_equal(fetch(shares), c(0.75, 0.5, 0))
+  counts <- rbind(counts, c(1, 3))
+  expect_equal(fetch(shares), 0.25)
+
+  ballots <- data.frame(id = 1:3, vote = c("a", "b", "a"))
+  for_a <- stream(
+    vector_source(ballots),
+    transform_records = function(x) as.numeric(x$vote == "a")
+  )
+  expect_equal(fetch(for_a), c(1, 0, 1))
+  expect_identical(fetch(for_a), numeric(0))
+})

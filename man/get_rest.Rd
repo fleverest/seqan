@@ -14,8 +14,8 @@ get_rest(source, from, ...)
 \item{...}{Additional arguments passed to methods}
 }
 \value{
-Vector of remaining records; empty if \code{from} is past the end of
-the source
+The remaining records: a vector, or a matrix or data frame with one
+record per row. Empty if \code{from} is past the end of the source.
 }
 \description{
 Get remaining records from source
