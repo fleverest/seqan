@@ -96,3 +96,14 @@ test_that("a stopped process prints its stopping time", {
   update(ep, new_x = rep(1, 3))
   expect_output(print(frozen), "Stopping time: 2")
 })
+
+test_that("a stopped process knows its own stopping time", {
+  ep <- product_process(function(x) rep(1.4, length(x)))
+  frozen <- stopped(ep, stopping_time = above(2.5))  # 1.4^3 = 2.744
+  expect_identical(stopping_time(frozen), NA_integer_)
+  update(ep, new_x = rep(1, 2))
+  expect_identical(stopping_time(frozen), NA_integer_)
+  update(ep, new_x = rep(1, 5))
+  expect_identical(stopping_time(frozen), 3L)
+  expect_identical(stopping_time(frozen), stopping_time(above(2.5), ep))
+})

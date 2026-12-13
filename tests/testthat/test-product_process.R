@@ -308,3 +308,142 @@ test_that("a failed update leaves the history and batch log as they were", {
   update(ep, new_x = c(1, 1))
   expect_equal(value(ep, Inf), 1.5^(1:5))
 })
+
+# Applying a factor to another process -----------------------------------------
+
+lr_x <- function(x) ifelse(x == 1, 0.7, 0.3) / 0.5
+heads_in <- function(size) {
+  function(x) dbinom(sum(x), size, 0.7) / dbinom(sum(x), size, 0.5)
+}
+# Batch size from the evidence so far, alternative from the outcomes so far
+adaptive <- function(ep) {
+  past <- outcomes(ep)
+  p_hat <- (sum(past) + 1) / (length(past) + 2)
+  size <- if (value(ep, log = TRUE) > 1) 3L else 7L
+  batch(
+    function(x) dbinom(sum(x), size, p_hat) / dbinom(sum(x), size, 0.5),
+    size = size, data = list(p_hat = p_hat)
+  )
+}
+
+test_that("a plain factor applied to a process matches the same on raw data", {
+  set.seed(11)
+  flips <- rbinom(60, 1, 0.7)
+  obs <- observations()
+  ep <- product_process(lr_x, x = obs)
+  direct <- product_process(lr_x)
+  expect_identical(value(ep), 1)
+  expect_identical(value(ep, Inf), numeric(0))
+  for (chunk in split(flips, rep(1:6, each = 10))) {
+    update(ep, new_x = chunk)
+    update(direct, new_x = chunk)
+    expect_equal(value(ep), value(direct))
+  }
+  expect_equal(value(ep, Inf), value(direct, Inf))
+  expect_equal(value(ep, Inf, log = TRUE), value(direct, Inf, log = TRUE))
+  expect_identical(n_obs(ep), 60L)
+  expect_equal(
+    value(ep, Inf),
+    value(product_process(combine(lr_x, obs, vectorised = TRUE)), Inf)
+  )
+})
+
+test_that("batched and conditional products can read from a process", {
+  set.seed(12)
+  votes <- sample(1:3, 100, replace = TRUE, prob = c(5, 3, 2))
+  recode <- function(v) as.numeric(v == 1)
+  chunks <- split(votes, rep(1:10, c(1, 2, 30, 4, 13, 9, 1, 20, 15, 5)))
+
+  for (make in list(
+    function(...) product_process(batch(heads_in(10), size = 10), ...),
+    function(...) product_process(conditional = adaptive, ...)
+  )) {
+    obs <- observations()
+    ep <- make(x = combine(recode, obs))
+    direct <- make()
+    for (chunk in chunks) {
+      update(ep, new_x = chunk)
+      update(direct, new_x = recode(chunk))
+      expect_equal(value(ep), value(direct))
+      expect_identical(n_pending(ep), n_pending(direct))
+    }
+    expect_equal(value(ep, Inf), value(direct, Inf))
+    expect_equal(batches(ep), batches(direct))
+    expect_equal(outcomes(ep), outcomes(direct))
+    expect_identical(next_batch(ep)$size, next_batch(direct)$size)
+  }
+})
+
+test_that("products applied to processes share one set of observations", {
+  set.seed(13)
+  votes <- sample(1:3, 80, replace = TRUE)
+  obs <- observations()
+  eps <- lapply(1:2, function(j) {
+    stopped(
+      product_process(
+        batch(heads_in(5), size = 5),
+        x = combine(function(v) as.numeric(v == j), obs)
+      ),
+      stopping_time = above(3)
+    )
+  })
+  both <- min_process(eps)
+  test <- sequential_test(both, reject = above(3))
+  update(test, new_x = votes[1:33])
+  update(test, new_x = votes[34:80])
+  expect_identical(n_obs(obs), 80L)
+
+  expected <- lapply(1:2, function(j) {
+    ep <- product_process(batch(heads_in(5), size = 5))
+    update(ep, new_x = as.numeric(votes == j))
+    value(stopped(ep, stopping_time = above(3)), Inf)
+  })
+  expect_equal(value(both, Inf), pmin(expected[[1]], expected[[2]]))
+})
+
+test_that("a product applied to a process starts again after a reset", {
+  obs <- observations()
+  ep <- product_process(conditional = adaptive, x = obs)
+  set.seed(14)
+  first <- rbinom(20, 1, 0.7)
+  second <- rbinom(30, 1, 0.7)
+  update(ep, new_x = first)
+  reset(ep)
+  expect_identical(n_obs(obs), 0L)
+  expect_identical(value(ep), 1)
+  expect_identical(nrow(batches(ep)), 0L)
+  update(obs, new_x = second)
+
+  direct <- product_process(conditional = adaptive)
+  update(direct, new_x = second)
+  expect_equal(value(ep, Inf), value(direct, Inf))
+  expect_equal(batches(ep), batches(direct))
+})
+
+test_that("a failing factor leaves a product applied to a process unchanged", {
+  obs <- observations()
+  fussy <- function(x) if (any(x > 1)) stop("too big") else rep(2, length(x))
+  ep <- product_process(batch(function(x) prod(fussy(x)), size = 2), x = obs)
+  update(obs, new_x = c(1, 1, 1))
+  expect_equal(value(ep), 4)
+  update(obs, new_x = c(1, 5, 1))
+  expect_error(value(ep), "too big")
+  expect_error(value(ep, Inf), "too big")
+})
+
+test_that("x is checked", {
+  obs <- observations()
+  expect_error(product_process(lr_x, x = 1), "must be a process")
+  expect_error(
+    product_process(combine(lr_x, obs), x = obs), "already gives the factors"
+  )
+  expect_error(
+    product_process(lr_x, x = obs, stream = stream(vector_source(1:3))),
+    "cannot have a stream"
+  )
+})
+
+test_that("a product applied to a process says so when printed", {
+  ep <- product_process(lr_x, x = observations())
+  expect_output(print(ep), "Applied to: Observations")
+})

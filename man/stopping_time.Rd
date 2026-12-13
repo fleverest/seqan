@@ -7,18 +7,19 @@
 stopping_time(x, ...)
 }
 \arguments{
-\item{x}{A \code{\link[=sequential_test]{sequential_test()}} or a \link{stopping_rule}}
+\item{x}{A \code{\link[=sequential_test]{sequential_test()}}, a \code{\link[=stopped]{stopped()}} process or a \link{stopping_rule}}
 
 \item{...}{For a stopping rule, the \link{process} to apply it to:
-\code{stopping_time(rule, process)}. Nothing for a test.}
+\code{stopping_time(rule, process)}. Nothing otherwise.}
 }
 \value{
 Integer giving the number of observations processed at the stopping
 time, or \code{NA} if it has not been reached yet
 }
 \description{
-The observation at which a \code{\link[=sequential_test]{sequential_test()}} reached its decision, or at
-which a \link{stopping_rule} first fires on a process.
+The observation at which a \code{\link[=sequential_test]{sequential_test()}} reached its decision, at
+which a \code{\link[=stopped]{stopped()}} process stopped, or at which a \link{stopping_rule} first
+fires on a process.
 }
 \examples{
 lr <- function(x) ifelse(x == 1, 0.7, 0.3) / 0.5
@@ -28,5 +29,6 @@ update(ep, new_x = rbinom(200, 1, 0.7))
 
 stopping_time(above(20), ep)
 stopping_time(sequential_test(ep, reject = above(20)))
+stopping_time(stopped(ep, stopping_time = above(20)))
 
 }

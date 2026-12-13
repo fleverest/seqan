@@ -148,6 +148,7 @@ S7::method(fetch, stream) <- function(stream, ...) {
 #' @export
 reset <- S7::new_generic("reset", "object", function(object, ...) {
   data_changed()
+  data_version$resets <- data_version$resets + 1
   S7::S7_dispatch()
 })
 
@@ -273,6 +274,9 @@ S7::method(path, process) <- function(process, log = FALSE, ...) {
 # reuses it for as long as this count has not moved.
 data_version <- new.env(parent = emptyenv())
 data_version$count <- 0
+# How many times anything has been reset: after a reset, data cannot be
+# assumed to continue what came before
+data_version$resets <- 0
 
 data_changed <- function() {
   data_version$count <- data_version$count + 1

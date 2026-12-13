@@ -363,7 +363,7 @@ decision(audit)
 stopping_time(audit)
 
 # When each pairwise test rejected
-vapply(pairwise, \(p) stopping_time(reached, p@process), integer(1))
+vapply(pairwise, stopping_time, integer(1))
 ```
 
 Candidate 3 is far behind and is ruled out quickly. Candidate 2 is closer and
@@ -473,4 +473,7 @@ a `lag()` of its own that takes precedence when dplyr is attached; write
 processes suits quantities that are cheap to keep up to date. When each factor
 needs something expensive, such as a model refitted to everything seen so far,
 or when observations are scored several at a time, give
-`product_process()` a `conditional` function instead. See `?product_process`.
+`product_process()` a `conditional` function instead. With `x`, such a
+product can still take its input from a process, for instance the same
+assorter scores as above: `product_process(conditional = rule, x = scores)`.
+See `?product_process`.
