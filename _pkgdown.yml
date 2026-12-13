@@ -9,6 +9,7 @@ articles:
   - seqan
   - building-test-processes
   - notation
+  - confidence-sequences
 
 reference:
 - title: Processes of data
@@ -39,6 +40,11 @@ reference:
   - sequential_test
   - decision
   - is_stopped
+  - p_value
+- title: Ready-made tests
+  contents:
+  - alpha_mart
+  - shrink_trunc
   - sprt
 - title: Working with a process
   contents:

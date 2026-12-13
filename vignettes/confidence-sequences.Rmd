@@ -1,0 +1,105 @@
+---
+title: "A confidence sequence from tests"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{A confidence sequence from tests}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4)
+library(seqan)
+```
+
+seqan has no function for confidence sequences. This note shows how one can
+be put together from the pieces it does have, as a sketch of the idea and
+not a tuned method.
+
+A confidence sequence for a mean is an interval that is updated after every
+observation and covers the true mean at *all* times at once, with probability
+at least $1 - \alpha$. One way to get one is to test every candidate value of
+the mean, and keep the candidates that have not been rejected.
+
+## A test for each candidate
+
+The observations $X_t$ lie in $[0, 1]$. For a candidate mean $\mu$, bet a
+fraction $\lambda$ of your wealth that the next observation is above $\mu$,
+and separately the same fraction that it is below. If the mean really is
+$\mu$, neither bet is expected to gain, so each product of factors is a fair
+game, and so is their average:
+
+$$M^{(\mu)}_t = \tfrac12 \prod_{i \le t} \bigl(1 + \lambda (X_i - \mu)\bigr)
+  + \tfrac12 \prod_{i \le t} \bigl(1 - \lambda (X_i - \mu)\bigr)$$
+
+By Ville's inequality $M^{(\mu)}$ reaches $1/\alpha$ with probability at most
+$\alpha$ when $\mu$ is the true mean. So the candidates whose $M^{(\mu)}$ has
+not yet reached $1/\alpha$ form a confidence sequence:
+
+$$C_t = \Bigl\{\mu : \max_{i \le t} M^{(\mu)}_i < 1/\alpha\Bigr\}$$
+
+In code, with arithmetic on processes, each candidate is three lines. All of
+them share one `observations()`.
+
+```{r}
+alpha <- 0.05
+lambda <- 0.5
+candidates <- seq(0.01, 0.99, by = 0.01)
+
+x <- observations()
+tests <- lapply(candidates, function(mu) {
+  above_mu <- product_process(1 + lambda * (x - mu))
+  below_mu <- product_process(1 - lambda * (x - mu))
+  mean_process(above_mu, below_mu)
+})
+```
+
+With $\lambda = \tfrac12$ every factor lies between $\tfrac12$ and
+$\tfrac32$, so none can be negative.
+
+## Running it
+
+```{r}
+set.seed(1)
+data <- rbeta(500, 6, 4)    # true mean 0.6
+update(x, new_x = data)
+
+# When each candidate was ruled out, if it has been
+ruled_out <- vapply(
+  tests, \(m) stopping_time(above(1 / alpha), m), integer(1)
+)
+
+# The candidates still standing after t observations
+standing <- function(t) candidates[is.na(ruled_out) | ruled_out > t]
+range(standing(50))
+range(standing(500))
+```
+
+```{r, echo = FALSE, fig.alt = "The confidence sequence over 500 observations: a band that starts as the whole unit interval and narrows around the true mean of 0.6."}
+steps <- 1:500
+lower <- vapply(steps, \(t) min(standing(t)), numeric(1))
+upper <- vapply(steps, \(t) max(standing(t)), numeric(1))
+op <- par(mar = c(4, 4, 0.5, 0.5))
+plot(
+  steps, upper, type = "s", ylim = c(0, 1), col = "#2c6f9b", lwd = 1.5,
+  xlab = "Observations", ylab = "Candidates still standing", las = 1
+)
+lines(steps, lower, type = "s", col = "#2c6f9b", lwd = 1.5)
+lines(steps, cumsum(data) / steps, col = "grey50")
+abline(h = 0.6, lty = 2, col = "grey40")
+par(op)
+```
+
+The band narrows as observations arrive and, in this run, contains the true
+mean of 0.6 (dashed) throughout. The grey line is the running mean.
+
+## What this leaves out
+
+- **The bet is fixed.** $\lambda = \tfrac12$ is a convenient choice. No
+  single value suits every sample size: a smaller one does better late and
+  worse early. Choosing $\lambda$ from the data so far, with `lag()` or
+  `batched()`, gives bands that are tighter throughout.
+- **A grid stands in for the interval.** Only the listed candidates are
+  tested, so the guarantee is about those values.
+- **One process per candidate.** That is 99 small graphs here, which is fine
+  for a sketch and slow for a simulation.

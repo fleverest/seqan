@@ -4,9 +4,12 @@ Version: 0.0.0.9000
 Authors@R: c(person("Floyd", "Everest", , "floyd.everest@monash.edu", role = c("aut", "cre")),
              person("Damjan", "Vukcevic", , "damjan.vukcevic@monash.edu", role = c("aut")),
              person("Cynthia", "Huang", , "cynthia.huang@monash.edu", role = c("aut")))
-Description: Provides a neat extensible interface for performing online sequential
-    analysis tasks in R. Includes implementations for a number tasks such as computing
-    confidence sequences, sequential hypothesis testing and sequential estimation.
+Description: Statistics and tests that are updated as data arrive. A process
+    has a value after each observation; processes are built from one another,
+    fed data directly or from a stream, and watched by stopping rules and
+    sequential tests. Includes running summaries, products of e-variables
+    with batching, Wald's sequential probability ratio test and the ALPHA
+    martingale.
 License: GPL-3
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
@@ -34,11 +37,12 @@ Collate:
     'batch.R'
     'batched.R'
     'product_process.R'
+    'summaries.R'
+    'alpha.R'
     'sequential_test.R'
     'sources.R'
     'sprt.R'
     'stopped.R'
-    'summaries.R'
     'zzz.R'
 Config/Needs/website: pkgdown
 Config/Needs/coverage: covr
