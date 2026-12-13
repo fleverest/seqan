@@ -121,7 +121,8 @@ F_t = \frac{A_t}{m_{t-1}} \cdot \frac{\eta_{t-1} - m_{t-1}}{u - m_{t-1}}
   + \frac{u - \eta_{t-1}}{u - m_{t-1}}
 $$
 
-which is expected to pay 1 or less if the null is true, whatever `eta` is, and
+which is expected to pay 1 or less if the null is true, for any `eta` between
+`m` and `u`, and
 more than 1 if the truth is nearer `eta` than `m`. The martingale $M$ is the
 running product of these payoffs:
 
@@ -147,14 +148,18 @@ mean of the values not yet drawn if the population mean were $\mu$.
 The guess `eta` is a function of those three numbers. This one is the mean of
 the scores so far, pulled towards a starting guess `eta0` as though `d`
 earlier draws had come out at `eta0`, and then truncated so that it lies
-strictly between $m_{t-1}$ and $u$, where the bet makes sense. With $\eta_0$
+between $m_{t-1}$ and $u$. The truncation is not optional: a guess below
+$m_{t-1}$ would bet against the alternative, and the test would lose its
+guarantee. With $\eta_0$
 for `eta0`, $d$ for `d` and $\varepsilon$ for `eps`:
 
 $$\eta_{t-1} = \min\left\{\max\left\{\frac{d \, \eta_0 + S_{t-1}}{d + t - 1},
 \; m_{t-1} + \varepsilon\right\}, \; u (1 - \varepsilon)\right\}$$
 
 Before any data it is $\eta_0$, truncated. Stark calls this estimator
-"shrink-trunc": shrink towards $\eta_0$, then truncate.
+"shrink-trunc": shrink towards $\eta_0$, then truncate. This is a simplified
+form of it; the differences from the reference implementation are listed
+under [Things to know](#things-to-know).
 
 ```{r}
 shrink_trunc <- function(total, seen, m, eta0, d = 100, u = 1, eps = 1e-6) {
@@ -165,7 +170,7 @@ shrink_trunc <- function(total, seen, m, eta0, d = 100, u = 1, eps = 1e-6) {
 
 Then the payoff of one draw, as an ordinary function of three numbers. This is
 $F_t$ above, with `x` $= A_t$, `m` $= m_{t-1}$ and `eta` $= \eta_{t-1}$, except
-that it is 1 when $m_{t-1} > u$ (the null is certain, so there is nothing to
+that it is 1 when $m_{t-1} \ge u$ (the null is certain, so there is nothing to
 gain) and $\infty$ when $m_{t-1} < 0$ (the null is impossible), and that
 $A_t / m_{t-1}$ is taken to be 0 when $A_t = 0$, so that $m_{t-1} = 0$ does not
 give $0 / 0$:
@@ -173,7 +178,7 @@ give $0 / 0$:
 ```{r}
 alpha_term <- function(x, m, eta, u = 1) {
   term <- ifelse(x == 0, 0, x / m) * (eta - m) / (u - m) + (u - eta) / (u - m)
-  term[m > u] <- 1     # the null is now certain: nothing to gain
+  term[m >= u] <- 1    # the null is now certain: nothing to gain
   term[m < 0] <- Inf   # the null is now impossible
   term
 }
@@ -256,7 +261,8 @@ par(op)
 ### Swapping the guess
 
 ALPHA is a family of tests, one for each way of guessing the mean. Any
-function of the three lagged summaries will do as `estim_mean`. For a
+function of the three lagged summaries will do as `estim_mean`, provided what
+it returns lies between `m` and `u`. For a
 population of 0s and 1s, the posterior mean under a Beta($a$, $b$) prior:
 
 ```{r}
@@ -272,19 +278,24 @@ update(with_prior, new_x = population[1:500])
 stopping_time(above(1 / 0.05), with_prior)
 ```
 
-A guess need not be a function of those three. Anything that is a process
-and is lagged will do, such as a mean that forgets, built with `running()`
-from the summary so far and the new value:
+A guess need not be a function of those three. Any lagged process will do,
+as long as it is truncated in the same way. A mean that forgets, built with
+`running()` from the summary so far and the new value:
 
 ```{r}
-# Each new score gets weight w, the past gets the rest
-weighted_recent <- function(x, eta0, w = 0.05) {
-  lag(running(x, \(mean, x) (1 - w) * mean + w * x, start = eta0))
+# Each new score gets weight w, the past gets the rest. `m` is the lagged
+# remaining mean, as in alpha_mart().
+weighted_recent <- function(x, m, eta0, w = 0.05, u = 1, eps = 1e-6) {
+  recent <- lag(running(x, \(mean, x) (1 - w) * mean + w * x, start = eta0))
+  combine(
+    \(eta, m) pmin(pmax(eta, m + eps), u * (1 - eps)), recent, m,
+    vectorised = TRUE
+  )
 }
 ```
 
-To use it, add it to the processes that `alpha_mart()` combines into `eta`.
-Nothing else needs to know.
+To use it, build `eta` from it in `alpha_mart()` in place of the `combine()`
+of the three summaries. Nothing else needs to know.
 
 ## A plurality audit
 
@@ -523,6 +534,20 @@ is next called. So printing a test, reading its decision and plotting its path
 cost one calculation between them. Feeding one observation at a time and
 asking for a value after each is the slow way to use these processes, because
 every value is then worked out afresh from all the data so far.
+
+**Differences from SHANGRLA.** The ALPHA here follows Stark's reference
+implementation in [SHANGRLA](https://github.com/pbstark/SHANGRLA). Checked
+against its formulas, it gives the same martingale to rounding error while the
+lower truncation is inactive.
+It is simplified in three ways. The lower truncation is a fixed
+$m_{t-1} + \varepsilon$, where SHANGRLA adds a margin $c / \sqrt{d + t - 1}$
+that shrinks as draws accumulate. SHANGRLA's optional shrinkage towards $u$
+is left out (it is off by default there). And only sampling without
+replacement is covered, since `remaining_mean()` needs a finite population.
+Some displayed values also differ once the null has become certain or
+impossible, though the decision does not: here the martingale is frozen when
+$m_{t-1} \ge u$, and it keeps moving on draws of 0 when $m_{t-1} = 0$, where
+SHANGRLA reports 1.
 
 **`lag()` and dplyr.** `lag()` here is a method for `stats::lag()`. dplyr has
 a `lag()` of its own that takes precedence when dplyr is attached; write

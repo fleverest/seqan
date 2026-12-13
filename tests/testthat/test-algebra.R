@@ -350,7 +350,7 @@ shrink_trunc <- function(total, seen, m, eta0, d = 100, u = 1, eps = 1e-6) {
 
 alpha_term <- function(x, m, eta, u = 1) {
   term <- ifelse(x == 0, 0, x / m) * (eta - m) / (u - m) + (u - eta) / (u - m)
-  term[m > u] <- 1
+  term[m >= u] <- 1
   term[m < 0] <- Inf
   term
 }
@@ -469,6 +469,15 @@ test_that("ALPHA is the same whether its functions are vectorised or not", {
   update(a, new_x = scores)
   update(b, new_x = scores)
   expect_equal(value(a, Inf), value(b, Inf))
+})
+
+test_that("ALPHA stands still once the null is certain", {
+  # After five 0s from a population of 10 with mean 1/2, the rest must all be 1
+  mart <- alpha_mart(observations(), eta0 = 0.7, N = 10)
+  update(mart, new_x = c(0, 0, 0, 0, 0, 1, 1))
+  path <- value(mart, Inf)
+  expect_false(anyNA(path))
+  expect_equal(path[6:7], path[c(5, 5)])
 })
 
 # --- Minimum and weighted mean of several processes ----------------------------
