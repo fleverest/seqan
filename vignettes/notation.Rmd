@@ -52,6 +52,7 @@ says how much data went in, not when the value is used.
 | `C <- combine(f, A, B)` | $C_t = f(A_t, B_t)$ |
 | `B <- lag(A)` | $B_t = A_{t-1}$ |
 | `B <- lag(A, k = 2)` | $B_t = A_{t-2}$ |
+| `B <- lag(A, default = b)` | $B_t = A_{t-1}$, with $b$ in place of $A_0$ |
 | `C <- A + B`, `C <- 2 * A` | $C_t = A_t + B_t$, $C_t = 2 A_t$ (likewise `-`, `/`, `^`) |
 | `B <- counter(A)` | $B_t = t$ |
 | `B <- running(A, f, start = b)` | $B_0 = b, \quad B_t = f(B_{t-1}, A_t)$ |
@@ -65,13 +66,15 @@ says how much data went in, not when the value is used.
 | `B <- stopped(A, stopping_time = tau)` | $B_t = A_{t \wedge \tau}$ |
 | `C <- min_process(A, B)` | $C_t = \min\{A_t, B_t\}$ |
 | `C <- mean_process(A, B, weights = w)` | $C_t = w_1 A_t + w_2 B_t$ |
+| `C <- rebalanced(A, B, weights = w)` | $C_t = \prod_{i \le t} \bigl(w^{(1)}_{i-1} F^{(1)}_i + w^{(2)}_{i-1} F^{(2)}_i\bigr)$, for products $A$ and $B$ of factors $F^{(1)}$ and $F^{(2)}$; see [Rebalancing](#rebalancing) |
 
 Each row names its result, so the left side reads as the right: the process
 assigned in the code is the one defined by the formula.
 
 A few notes on the table.
 
-- `lag(A)` at the first observation is $A_0$.
+- `lag(A)` at the first observation is $A_0$. `lagged(A)` is the same
+  process, under a name that other packages do not mask.
 - `combine()` is applied at each $t$ separately. With `vectorised = TRUE` the
   mathematics is the same; `f` is simply handed all the values at once.
 - `remaining_mean()` is the mean of what is left of a population of $N$ values
@@ -381,6 +384,68 @@ M <- product_process(B)                  # M_t
 `value(B)` is the latest factor $B_t$, like the value of any process. The
 product of the factors so far is `evidence(B)`, which is the same number as
 `value(M)`.
+
+## Rebalancing
+
+`min_process()` and `mean_process()` combine the *values* of processes.
+`rebalanced()` combines the *factors* of product processes. Take products
+$M^{(1)}, \dots, M^{(J)}$ with factors $F^{(1)}, \dots, F^{(J)}$, so that
+$M^{(j)}_t = \prod_{i \le t} F^{(j)}_i$. Before each observation the wealth
+is divided between them with weights $w^{(j)}_{t-1}$, which are non-negative,
+sum to 1, and are known before the observation:
+
+$$B_0 = 1, \qquad B_t = \prod_{i \le t} \; \sum_{j} w^{(j)}_{i-1} F^{(j)}_i$$
+
+The subscript $t - 1$ on the weights is the same rule as before: they may use
+anything up to the previous observation. A common choice makes them follow
+how each product has done so far, through a function $g$:
+
+$$w^{(j)}_{t-1} = \frac{g\bigl(M^{(j)}_{t-1}\bigr)}{\sum_k g\bigl(M^{(k)}_{t-1}\bigr)}$$
+
+```{r}
+flips <- observations()                                               # X_t
+m_1 <- product_process(combine(\(x) ifelse(x == 1, 1.4, 0.6), flips)) # M^(1)
+m_2 <- product_process(combine(\(x) ifelse(x == 1, 0.6, 1.4), flips)) # M^(2)
+
+b <- rebalanced(m_1, m_2, weights = \(m) m^2)                         # B_t
+```
+
+| Mathematics | Code |
+|:------------|:-----|
+| $M^{(1)}, M^{(2)}$ | `m_1`, `m_2`, which must be product processes |
+| $F^{(1)}_t, F^{(2)}_t$ | their factors, which `rebalanced()` takes from them |
+| $g$, here $g(m) = m^2$ | `weights = \(m) m^2` |
+| $M^{(j)}_{t-1}$, the argument of $g$ | supplied by `rebalanced()`, already lagged, as a proportion of the largest |
+| $B_t$ | `b` |
+
+The function is handed the values from before each observation, so weights
+written this way cannot depend on the observation they are used for. Weights
+may also be processes of your own, `weights = list(W1, W2)`, and
+`rebalanced()` then insists that each is `predictable()`.
+
+Two special cases show what the weights do.
+
+- With $g(m) = m$ the wealth is never moved, and the result is the equally
+  weighted `mean_process()`:
+  $B_t = \tfrac{1}{J} \sum_j M^{(j)}_t$.
+- With constant weights the wealth is brought back to the same split before
+  every observation, which is a different process.
+
+```{r}
+set.seed(1)
+update(flips, new_x = rbinom(60, 1, 0.7))
+
+value(rebalanced(m_1, m_2, weights = \(m) m))
+value(mean_process(m_1, m_2))
+value(rebalanced(m_1, m_2, weights = c(0.5, 0.5)))
+```
+
+Here the constant split gives exactly 1: half the wealth gains 40% and the
+other half loses 40% at every flip, whichever way it lands.
+
+If every factor of every component has expectation at most 1 given the past
+whenever all of their null hypotheses hold, so does the blended factor. $B$
+is then a test supermartingale for the *intersection* of those hypotheses.
 
 ## Stopping times
 
