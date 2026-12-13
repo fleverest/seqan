@@ -29,9 +29,11 @@ NULL
 #'   \deqn{C_t = w_1 A_t + w_2 B_t}{C_t = w_1 * A_t + w_2 * B_t}
 #'
 #' @details
-#' A process built this way keeps no data of its own. Its values are worked
+#' A process built this way receives no data of its own. Its values are worked
 #' out, when asked for, from the processes it was built from, and so on down
 #' to the processes that receive data, normally a single `observations()`.
+#' Values already worked out are kept, and when more data arrive only the
+#' values for the new observations are added.
 #' `update()` on any process passes the new data to the processes underneath
 #' that receive data, each of which gets it once.
 #'
@@ -44,8 +46,9 @@ NULL
 #' each process, so any function of single values works: `combine(min, a, b)`
 #' is the smaller of `a` and `b` at each observation. With
 #' `vectorised = TRUE`, `f` is called once with the whole paths and must
-#' return one value per observation, which is much faster for long paths but
-#' needs a vectorised function (`pmin`, not `min`).
+#' return one value per observation. That is much faster when a lot of data
+#' arrive at once, but needs a vectorised function (`pmin`, not `min`), and
+#' `f` is called again on the whole paths each time more data arrive.
 #'
 #' The processes given to `combine()` are passed to `f` in order, or by name
 #' if they are named.

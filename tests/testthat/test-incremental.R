@@ -238,17 +238,17 @@ test_that("product_process() of a factor process extends", {
   )
 })
 
-test_that("product_process(x = ) extends, with a function and with batches", {
+test_that("a batched process extends, with a function and with batches", {
   recoded <- \() combine(\(v) as.numeric(v == 1), observations())
   expect_incremental(
-    \() product_process(\(x) ifelse(x == 1, 1.2, 0.9), x = recoded()),
+    \() product_process(batched(recoded(), \(x) ifelse(x == 1, 1.2, 0.9))),
     votes, log = TRUE
   )
   ten <- batch(
     \(x) dbinom(sum(x), 7, 0.5) / dbinom(sum(x), 7, 1 / 3), size = 7
   )
   expect_incremental(
-    \() product_process(ten, x = recoded()), votes, log = TRUE
+    \() product_process(batched(recoded(), ten)), votes, log = TRUE
   )
   expect_incremental(\() product_process(ten), as.numeric(votes == 1),
                      log = TRUE)
@@ -298,7 +298,7 @@ test_that("min_process() and mean_process() extend", {
     x <- observations()
     list(
       product_process(combine(\(x) ifelse(x == 1, 1.3, 0.8), x)),
-      product_process(\(x) ifelse(x == 1, 1.1, 0.95), x = x),
+      product_process(batched(x, \(x) ifelse(x == 1, 1.1, 0.95))),
       product_process(combine(\(x) ifelse(x == 1, 1.6, 0.5), x))
     )
   }
@@ -391,10 +391,10 @@ test_that("a batched product of a combination extends", {
   build <- \() {
     ballots <- observations()
     for_1 <- combine(\(v) as.numeric(v == 1), ballots)
-    product_process(
-      batch(\(x) dbinom(sum(x), 6, 0.5) / dbinom(sum(x), 6, 1 / 3), size = 6),
-      x = for_1
-    )
+    product_process(batched(
+      for_1,
+      \(x) dbinom(sum(x), 6, 0.5) / dbinom(sum(x), 6, 1 / 3), size = 6
+    ))
   }
   expect_incremental(build, votes, log = TRUE)
 
@@ -586,7 +586,7 @@ test_that("after a reset the path is that of a fresh process", {
       mean_process(
         stopped(product_process(combine(\(x) ifelse(x == 1, 1.3, 0.8), x)),
                 stopping_time = above(2)),
-        product_process(\(x) ifelse(x == 1, 1.2, 0.9), x = x)
+        product_process(batched(x, \(x) ifelse(x == 1, 1.2, 0.9)))
       )
     }
   )
@@ -814,4 +814,46 @@ test_that("many single observations give the path of one long update", {
   }
   expect_equal(value(one, Inf), value(whole, Inf))
   expect_equal(value(one, Inf, log = TRUE), value(whole, Inf, log = TRUE))
+})
+
+# --- Batched processes downstream of a function that rewrites the past ---------
+
+test_that("a batched process starts again when the past of its input changes", {
+  build <- \() {
+    x <- observations()
+    # Not causal: every value depends on all the data so far
+    centred <- combine(\(x) x - mean(x), x, vectorised = TRUE)
+    b <- batched(centred, \(v) exp(sum(v)), size = 3)
+    list(x = x, b = b, m = product_process(b))
+  }
+  set.seed(31)
+  data <- round(rnorm(40), 2)
+  chunks <- split(data, rep(1:8, c(1, 4, 2, 9, 5, 3, 10, 6)))
+
+  live <- build()
+  seen <- numeric(0)
+  for (chunk in chunks) {
+    update(live$x, new_x = chunk)
+    seen <- c(seen, chunk)
+    fresh <- build()
+    update(fresh$x, new_x = seen)
+    expect_equal(value(live$b, Inf), value(fresh$b, Inf))
+    expect_equal(value(live$m, Inf), value(fresh$m, Inf))
+    expect_equal(batches(live$b), batches(fresh$b))
+    expect_identical(n_pending(live$b), n_pending(fresh$b))
+  }
+})
+
+test_that("a batched process scores each observation once", {
+  calls <- 0L
+  x <- observations()
+  scores <- combine(\(x) x / 2, x)
+  b <- batched(scores, \(v) { calls <<- calls + length(v); 1 + v })
+  m <- product_process(b)
+  for (i in 1:30) {
+    update(m, new_x = i / 30)
+    value(m)
+  }
+  expect_identical(calls, 30L)
+  expect_equal(value(m, Inf), cumprod(1 + (1:30) / 60))
 })

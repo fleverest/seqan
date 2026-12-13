@@ -514,7 +514,7 @@ decision(audit)
 ## Things to know
 
 **Update any part; every part stays in step.** A process built from others
-keeps no data of its own. Its values are worked out, when asked for, from the
+receives no data of its own. Its values are worked out, when asked for, from the
 `observations()` underneath, so it does not matter which process `update()` is
 called on. The exception is two processes that each receive data themselves,
 such as two separate `observations()`: those must be updated together, and
@@ -522,9 +522,9 @@ such as two separate `observations()`: those must be updated together, and
 observations.
 
 **`combine()` calls your function once per observation.** That is why
-`combine(min, a, b)` means what it says. For long paths it is quicker to have
-the function called once with whole vectors, which needs a vectorised function
-and `vectorised = TRUE`:
+`combine(min, a, b)` means what it says. When a lot of data arrive at once it
+is quicker to have the function called once with whole vectors, which needs a
+vectorised function and `vectorised = TRUE`:
 
 ```{r}
 x <- observations()
@@ -544,12 +544,14 @@ without `vectorised = TRUE` it still works, only more slowly; if a function
 that is not vectorised is given with it, `combine()` stops with an error when
 the result has the wrong length.
 
-**Values are kept until the data change.** Asking for a value works out the
-whole path from the observations, and keeps it until `update()` or `reset()`
-is next called. So printing a test, reading its decision and plotting its path
-cost one calculation between them. Feeding one observation at a time and
-asking for a value after each is the slow way to use these processes, because
-every value is then worked out afresh from all the data so far.
+**Values are worked out once.** A process keeps the path it has worked out,
+and when more data arrive it adds the values for the new observations only.
+So printing a test, reading its decision and plotting its path cost one
+calculation between them, and feeding one observation at a time costs no more
+in total than feeding them all at once. The exception is a function given
+with `vectorised = TRUE`, which is called again on the whole paths each time
+more data arrive: quicker for data that arrive in bulk, slower for data that
+arrive one observation at a time.
 
 **Differences from SHANGRLA.** The ALPHA here follows Stark's reference
 implementation, including its shrink-trunc estimator and its defaults. Two

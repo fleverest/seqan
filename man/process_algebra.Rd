@@ -70,9 +70,11 @@ weights, of several processes after each observation. They are
 }
 }
 \details{
-A process built this way keeps no data of its own. Its values are worked
+A process built this way receives no data of its own. Its values are worked
 out, when asked for, from the processes it was built from, and so on down
 to the processes that receive data, normally a single \code{observations()}.
+Values already worked out are kept, and when more data arrive only the
+values for the new observations are added.
 \code{update()} on any process passes the new data to the processes underneath
 that receive data, each of which gets it once.
 
@@ -85,8 +87,9 @@ By default \code{combine()} calls \code{f} once per observation, with one value 
 each process, so any function of single values works: \code{combine(min, a, b)}
 is the smaller of \code{a} and \code{b} at each observation. With
 \code{vectorised = TRUE}, \code{f} is called once with the whole paths and must
-return one value per observation, which is much faster for long paths but
-needs a vectorised function (\code{pmin}, not \code{min}).
+return one value per observation. That is much faster when a lot of data
+arrive at once, but needs a vectorised function (\code{pmin}, not \code{min}), and
+\code{f} is called again on the whole paths each time more data arrive.
 
 The processes given to \code{combine()} are passed to \code{f} in order, or by name
 if they are named.
