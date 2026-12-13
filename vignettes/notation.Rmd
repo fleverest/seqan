@@ -25,16 +25,17 @@ $$X_1, X_2, X_3, \dots$$
 
 A **process** $A$ is a sequence
 
-$$A_0, A_1, A_2, \dots$$
+$$A_1, A_2, A_3, \dots$$
 
-in which $A_0$ is a fixed starting value and $A_t$ is worked out from
-$X_1, \dots, X_t$ and nothing later. Three rules hold throughout.
+in which $A_t$ is worked out from $X_1, \dots, X_t$ and nothing later. Three
+rules hold throughout.
 
 1. **The subscript counts observations.** $A_t$ is the value of $A$ once $t$
    observations have been seen. In code, `value(A)` is $A_t$ for the current
    $t$, `n_obs(A)` is $t$, and `value(A, Inf)` is the path $A_1, \dots, A_t$.
-2. **Every process has a starting value** $A_0$: `value(A)` before any data.
-   It is not part of the path.
+2. **$A_0$ is the value before any data**, where there is a meaningful one:
+   what `value(A)` gives before the first observation. It is not part of the
+   path. See the next section.
 3. **Capitals are processes; lower-case letters are ordinary functions and
    constants.** $f$ is a function you write, $N$ and $\mu$ are numbers you
    supply, and $A$, $B$, $M$ are processes.
@@ -69,8 +70,7 @@ assigned in the code is the one defined by the formula.
 
 A few notes on the table.
 
-- `lag(A)` at the first observation is $A_0$, which is why every process needs
-  a starting value.
+- `lag(A)` at the first observation is $A_0$.
 - `combine()` is applied at each $t$ separately. With `vectorised = TRUE` the
   mathematics is the same; `f` is simply handed all the values at once.
 - `remaining_mean()` is the mean of what is left of a population of $N$ values
@@ -89,6 +89,37 @@ value(x, Inf)                                  # X_t
 value(total, Inf)                              # sum of X_i up to t
 value(lag(total), Inf)                         # the same, one step behind
 value(combine(\(a, b) a - b, total, lag(total)), Inf)  # their difference: X_t
+```
+
+## Starting values
+
+$A_0$ is the value of a process before any data. Some processes have a
+natural one, and some have none:
+
+| Process | $A_0$ |
+|:--------|:------|
+| `product_process()`, `min_process()`, `mean_process()` | $1$ |
+| `counter()`, `running_sum()` | $0$ |
+| `remaining_mean()` | $\mu$, the population mean |
+| `running(A, f, start = s)` | $s$ |
+| `combine(f, A, B)` | $f(A_0, B_0)$ |
+| `lag(A)`, `stopped(A, ...)` | $A_0$ |
+| `observations()` | none (`NA`) |
+| `running_mean()`, `running_variance()` | none (`NaN`) |
+
+It matters in two places. `running()` needs somewhere to begin. And
+`lag(A)` takes $A_0$ as its first value, so **anything lagged into a bet needs
+a defined starting value**. `lag(running_mean(x))` is `NaN` at the first
+observation, which is why the examples below use estimates that are defined
+before any data, such as $(1 + \text{sum}) / (2 + t)$. If a process is never
+lagged and never read before the first observation, its starting value plays
+no part.
+
+```{r}
+x <- observations()
+value(running_sum(x))
+value(running_mean(x))
+value(product_process(\(x) x, x = x))
 ```
 
 ## Predictable means lagged
