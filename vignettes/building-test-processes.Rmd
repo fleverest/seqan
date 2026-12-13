@@ -554,18 +554,17 @@ more data arrive: quicker for data that arrive in bulk, slower for data that
 arrive one observation at a time.
 
 **Differences from SHANGRLA.** The ALPHA here follows Stark's reference
-implementation, including its shrink-trunc estimator and its defaults. Two
-things differ. Only sampling without replacement is covered, since
-`remaining_mean()` needs a finite population. And some displayed values
-differ once the null has become certain or impossible, though the decision
-does not: here the martingale is frozen when $m_{t-1} \ge u$, and it keeps
+implementation, including its shrink-trunc estimator and its defaults. As
+there, `N = Inf` gives sampling with replacement: `remaining_mean()` is then
+$\mu$ throughout. Some displayed values differ once the null has become
+certain or impossible, though the decision does not: here the martingale is frozen when $m_{t-1} \ge u$, and it keeps
 moving on draws of 0 when $m_{t-1} = 0$, where SHANGRLA reports 1. SHANGRLA
 also reports p-values, $\min\{1, 1 / M_t\}$, where this returns the
 martingale.
 
 **`lag()` and dplyr.** `lag()` here is a method for `stats::lag()`. dplyr has
 a `lag()` of its own that takes precedence when dplyr is attached; write
-`stats::lag()` in that case.
+`lagged()` in that case, which is the same thing under a name of its own.
 
 **When to use `batched()` instead.** A factor built with `combine()` suits
 quantities that are cheap to keep up to date. When each factor needs

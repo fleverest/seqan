@@ -52,6 +52,7 @@ says how much data went in, not when the value is used.
 | `C <- combine(f, A, B)` | $C_t = f(A_t, B_t)$ |
 | `B <- lag(A)` | $B_t = A_{t-1}$ |
 | `B <- lag(A, k = 2)` | $B_t = A_{t-2}$ |
+| `C <- A + B`, `C <- 2 * A` | $C_t = A_t + B_t$, $C_t = 2 A_t$ (likewise `-`, `/`, `^`) |
 | `B <- counter(A)` | $B_t = t$ |
 | `B <- running(A, f, start = b)` | $B_0 = b, \quad B_t = f(B_{t-1}, A_t)$ |
 | `S <- running_sum(A)` | $S_t = \sum_{i \le t} A_i$ |
@@ -111,7 +112,8 @@ It matters in two places. `running()` needs somewhere to begin. And
 `lag(A)` takes $A_0$ as its first value, so **anything lagged into a bet needs
 a defined starting value**. `lag(running_mean(x))` is `NaN` at the first
 observation, which is why the examples below use estimates that are defined
-before any data, such as $(1 + \text{sum}) / (2 + t)$. If a process is never
+before any data, such as $(1 + \text{sum}) / (2 + t)$. Or give `lag()` the
+value to start from, as `lag(running_mean(x), default = 0.5)`. If a process is never
 lagged and never read before the first observation, its starting value plays
 no part.
 

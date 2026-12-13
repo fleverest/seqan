@@ -1,0 +1,58 @@
+url: https://fleverest.github.io/seqan/
+template:
+  bootstrap: 5
+
+articles:
+- title: Guides
+  navbar: ~
+  contents:
+  - building-test-processes
+  - notation
+
+reference:
+- title: Processes of data
+  desc: Processes that receive observations, and summaries of them.
+  contents:
+  - process_algebra
+  - counter
+  - running_summaries
+  - remaining_mean
+- title: Building processes from others
+  desc: Lagging, combining and arithmetic.
+  contents:
+  - lag.process
+  - process_arithmetic
+  - predictable
+- title: Products and batches
+  desc: Running products of factors, such as e-processes.
+  contents:
+  - product_process
+  - batched
+  - batch
+  - batched_state
+- title: Stopping and testing
+  contents:
+  - stopping_rule
+  - stopping_time
+  - stopped
+  - sequential_test
+  - decision
+  - is_stopped
+  - sprt
+- title: Working with a process
+  contents:
+  - process
+  - update.process
+  - value
+  - n_obs
+  - reset
+- title: Sources and streams
+  contents:
+  - data_source
+  - vector_source
+  - text_file_source
+  - stream
+  - fetch
+  - get_length
+  - get_n
+  - get_rest
