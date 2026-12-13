@@ -341,44 +341,7 @@ test_that("min_process and mean_process take a list", {
 
 # --- ALPHA and a plurality audit, as in the vignette ---------------------------
 
-# Stark's shrink-trunc estimator, as in SHANGRLA
-shrink_trunc <- function(total, seen, var, m, eta0, mu = 1 / 2, u = 1,
-                         c = (eta0 - mu) / 2 - .Machine$double.eps,
-                         d = 100, f = 0, minsd = 1e-6) {
-  eps <- .Machine$double.eps
-  if (u - c < mu + c) c <- (u - c) / 2
-  sd <- ifelse(seen < 2, 1, pmax(sqrt(var), minsd))
-  eta <- ((d * eta0 + total) / (d + seen) + u * f / sd) / (1 + f / sd)
-  tol <- c / sqrt(d + seen)
-  pmin(pmax(eta, m * (1 + eps) + tol), u * (1 - eps) - tol)
-}
-
-alpha_term <- function(x, m, eta, u = 1) {
-  term <- ifelse(x == 0, 0, x / m) * (eta - m) / (u - m) + (u - eta) / (u - m)
-  term[m >= u] <- 1
-  term[m < 0] <- Inf
-  term
-}
-
-alpha_mart <- function(x, N, mu = 1 / 2, u = 1, estim_mean = shrink_trunc,
-                       ...) {
-  total <- lag(running_sum(x))
-  seen <- lag(counter(x))
-  var <- lag(running_variance(x))
-  m <- lag(remaining_mean(x, pop_size = N, pop_mean = mu))
-
-  eta <- combine(
-    \(total, seen, var, m) {
-      estim_mean(total, seen, var, m, mu = mu, u = u, ...)
-    },
-    total, seen, var, m, vectorised = TRUE
-  )
-  term <- combine(
-    \(x, m, eta) alpha_term(x, m, eta, u = u),
-    x, m, eta, vectorised = TRUE
-  )
-  product_process(term)
-}
+# alpha_mart() and shrink_trunc() are the package's own (R/alpha.R)
 
 # ALPHA written out as a loop over draws, for comparison (u = 1)
 alpha_by_hand <- function(x, eta0, N, mu = 1 / 2, d = 100, f = 0,

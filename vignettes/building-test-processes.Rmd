@@ -274,6 +274,14 @@ abline(h = 20, lty = 2, col = "grey40")
 par(op)
 ```
 
+### Ready-made
+
+seqan exports this construction as `alpha_mart()`, with `shrink_trunc()` as
+its default estimator, so there is no need to copy the code above. The
+exported versions are the same functions, checked against SHANGRLA's own
+p-values. The definitions in this vignette take their place for the rest of
+it, to show what can be changed.
+
 ### Swapping the guess
 
 ALPHA is a family of tests, one for each way of guessing the mean. Any

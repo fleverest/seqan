@@ -98,11 +98,11 @@ S7::method(n_obs, counter_leaf) <- function(process, ...) {
 
 # Running mean, variance and remaining mean ------------------------------------
 
-#' Running sum, mean and variance
+#' Running sum, mean, variance, maximum and minimum
 #'
 #' @description
-#' Processes that track the sum, the mean and the variance of the values seen
-#' so far.
+#' Processes that track the sum, the mean, the variance, the largest and the
+#' smallest of the values seen so far.
 #'
 #' - `running_sum()`: the sum of the values so far. `S <- running_sum(A)` is
 #'   \deqn{S_t = \sum_{i \le t} A_i}{S_t = A_1 + ... + A_t}
@@ -111,6 +111,9 @@ S7::method(n_obs, counter_leaf) <- function(process, ...) {
 #' - `running_variance()`: their variance. With \eqn{B} the running mean,
 #'   `V <- running_variance(A)` is
 #'   \deqn{V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2}{V_t = ((A_1 - B_t)^2 + ... + (A_t - B_t)^2) / t}
+#' - `running_max()` and `running_min()`: the largest and the smallest.
+#'   `B <- running_max(A)` is
+#'   \deqn{B_t = \max_{i \le t} A_i}{B_t = max(A_1, ..., A_t)}
 #'
 #' Each summarises either the data it is fed, directly or from a [stream], or
 #' another [process], such as [observations()] or scores made from them with
@@ -128,7 +131,8 @@ S7::method(n_obs, counter_leaf) <- function(process, ...) {
 #'
 #' Before any data the mean and the variance are `NaN`, as
 #' `mean(numeric(0))` is, and the sum is 0: \eqn{S_0 = 0}, while \eqn{B_0}
-#' and \eqn{V_0} are undefined.
+#' and \eqn{V_0} are undefined. The maximum and the minimum are then `-Inf`
+#' and `Inf`, as `max(numeric(0))` and `min(numeric(0))` are.
 #'
 #' Observations must be numeric and are taken one element at a time. Missing
 #' values are an error.
@@ -558,6 +562,48 @@ running_sum <- function(x = NULL, stream = NULL) {
     },
     start = 0, description = "Running sum"
   )
+}
+
+# The largest (or smallest) value after each one, continuing from the extreme
+# carried so far.
+running_extreme <- function(x, stream, cumulative, start, what, description) {
+  input <- summary_input(x, stream)
+  of <- input$process
+  if (is.null(of)) {
+    of <- observations(input$stream)
+  }
+  summarise_process(
+    of,
+    # Carried: the extreme so far
+    function(carry, values, from) {
+      check_numeric_path(values, what)
+      if (length(values) == 0L) {
+        return(list(values = values, carry = carry))
+      }
+      extremes <- if (is.null(carry$extreme)) {
+        cumulative(values)
+      } else {
+        cumulative(c(carry$extreme, values))[-1L]
+      }
+      list(
+        values = extremes,
+        carry = list(extreme = extremes[length(extremes)])
+      )
+    },
+    start = start, description = description
+  )
+}
+
+#' @rdname running_summaries
+#' @export
+running_max <- function(x = NULL, stream = NULL) {
+  running_extreme(x, stream, cummax, -Inf, "running_max()", "Running maximum")
+}
+
+#' @rdname running_summaries
+#' @export
+running_min <- function(x = NULL, stream = NULL) {
+  running_extreme(x, stream, cummin, Inf, "running_min()", "Running minimum")
 }
 
 #' @rdname running_summaries
