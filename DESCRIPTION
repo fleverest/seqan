@@ -17,6 +17,7 @@ Roxygen: list(markdown = TRUE)
 Depends:
     R (>= 4.1.0)
 Imports:
+    graphics,
     S7 (>= 0.2.2),
     stats,
     utils
@@ -42,9 +43,10 @@ Collate:
     'alpha.R'
     'rebalanced.R'
     'sequential_test.R'
+    'stopped.R'
+    'plot.R'
     'sources.R'
     'sprt.R'
-    'stopped.R'
     'zzz.R'
 Config/Needs/website: pkgdown
 Config/Needs/coverage: covr

@@ -524,6 +524,7 @@ check_numeric_path <- function(values, what) {
 #' @rdname process_algebra
 #' @export
 combine <- function(f, ..., vectorised = FALSE) {
+  f_name <- substitute(f)
   if (!is.function(f)) {
     stop("`f` must be a function.", call. = FALSE)
   }
@@ -572,12 +573,21 @@ combine <- function(f, ..., vectorised = FALSE) {
 
   # A vectorised function may look at its whole input (a cumulative sum,
   # say), so it is never given the new observations alone
-  derive(
+  combined <- derive(
     processes, start,
     extend = if (!vectorised) extend,
     compute = if (vectorised) compute,
     description = sprintf("Combination of %d processes", length(processes))
   )
+  # For plot(): the function by name, if it was given by name
+  f_text <- paste(deparse(f_name), collapse = " ")
+  named <- is.name(f_name) ||
+    (is.call(f_name) && nchar(f_text) <= 24L &&
+       !grepl("^(function|\\\\)", f_text))
+  combined@state$plot_label <- sprintf(
+    "combine(%s, ...)", if (named) f_text else "f"
+  )
+  combined
 }
 
 #' A process as it stood before each observation
@@ -747,6 +757,11 @@ process_operation <- function(op, e1, e2) {
     constant <- number(e1)
     combine(function(b) f(constant, b), e2, vectorised = TRUE)
   }
+  result@state$plot_label <- sprintf(
+    "%s %s %s",
+    if (is_process(e1)) "A" else format(e1), op,
+    if (is_process(e2)) { if (is_process(e1)) "B" else "A" } else format(e2)
+  )
   result@description <- sprintf(
     "%s %s %s",
     if (is_process(e1)) paste0("(", e1@description, ")") else format(e1),
