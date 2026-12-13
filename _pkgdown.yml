@@ -53,6 +53,7 @@ reference:
   - value
   - n_obs
   - reset
+  - plot.process
 - title: Sources and streams
   contents:
   - data_source

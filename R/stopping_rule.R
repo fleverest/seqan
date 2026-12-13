@@ -97,7 +97,10 @@ stopping_rule <- S7::new_class("stopping_rule",
     # that the rule did not fire before observation `from`, and only the
     # observations from there on need looking at.
     first = S7::class_function,
-    label = S7::class_character
+    label = S7::class_character,
+    # Values of the process at which the rule fires, where it is of that
+    # form: plot() draws a line at each.
+    thresholds = S7::class_numeric
   ),
   constructor = function(fires, label = "custom rule") {
     if (!is.function(fires)) {
@@ -109,7 +112,12 @@ stopping_rule <- S7::new_class("stopping_rule",
     } else {
       first_firing(fires)
     }
-    S7::new_object(S7::S7_object(), first = first, label = label)
+    thresholds <- attr(fires, "thresholds")
+    attr(first, "thresholds") <- NULL
+    S7::new_object(
+      S7::S7_object(), first = first, label = label,
+      thresholds = if (is.null(thresholds)) numeric() else thresholds
+    )
   }
 )
 
@@ -134,8 +142,11 @@ first_firing <- function(fires) {
 # A rule whose stopping time is computed directly from the process: `first`
 # gives the first observation at which it fires, or NA. Only for rules known
 # to be decided by the past.
-direct_rule <- function(first, label) {
-  stopping_rule(structure(first, class = "seqan_direct_rule"), label = label)
+direct_rule <- function(first, label, thresholds = numeric()) {
+  stopping_rule(
+    structure(first, class = "seqan_direct_rule", thresholds = thresholds),
+    label = label
+  )
 }
 
 check_label <- function(label) {
@@ -203,7 +214,8 @@ above <- function(threshold, log = FALSE) {
     first = function(process, from = 1L) {
       first_crossing(process, threshold, `>=`, log, from)
     },
-    label = threshold_label(">=", threshold, log)
+    label = threshold_label(">=", threshold, log),
+    thresholds = if (log) exp(threshold) else threshold
   )
 }
 
@@ -216,7 +228,8 @@ below <- function(threshold, log = FALSE) {
     first = function(process, from = 1L) {
       first_crossing(process, threshold, `<=`, log, from)
     },
-    label = threshold_label("<=", threshold, log)
+    label = threshold_label("<=", threshold, log),
+    thresholds = if (log) exp(threshold) else threshold
   )
 }
 
@@ -252,7 +265,8 @@ S7::method(`|`, list(stopping_rule, stopping_rule)) <- function(e1, e2) {
       times <- c(e1@first(process, from), e2@first(process, from))
       if (all(is.na(times))) NA_integer_ else min(times, na.rm = TRUE)
     },
-    label = sprintf("(%s) or (%s)", e1@label, e2@label)
+    label = sprintf("(%s) or (%s)", e1@label, e2@label),
+    thresholds = c(e1@thresholds, e2@thresholds)
   )
 }
 
@@ -265,7 +279,8 @@ S7::method(`&`, list(stopping_rule, stopping_rule)) <- function(e1, e2) {
       times <- c(e1@first(process), e2@first(process))
       if (anyNA(times)) NA_integer_ else max(times)
     },
-    label = sprintf("(%s) and (%s)", e1@label, e2@label)
+    label = sprintf("(%s) and (%s)", e1@label, e2@label),
+    thresholds = c(e1@thresholds, e2@thresholds)
   )
 }
 

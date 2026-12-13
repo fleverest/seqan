@@ -49,6 +49,7 @@ export(text_file_source)
 export(value)
 export(vector_source)
 import(S7)
+importFrom(graphics,plot)
 importFrom(stats,
   lag,
   update
