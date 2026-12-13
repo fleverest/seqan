@@ -618,6 +618,12 @@ S7::method(leaves, product_process) <- function(process, ...) {
   }
 }
 
+S7::method(predictable, product_process) <- function(process, ...) {
+  # A product of predictable factors is predictable; one that scores data,
+  # or the values of another process, with a function is not
+  has_factor_process(process) && predictable(process@factor)
+}
+
 # Is the factor itself a process, with the product worked out from its path?
 has_factor_process <- function(x) S7::S7_inherits(x@factor, process)
 

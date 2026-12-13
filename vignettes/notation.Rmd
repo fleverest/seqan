@@ -155,6 +155,16 @@ m     <- product_process(bet)
 $\hat p_0 = \tfrac12$ is the starting value of `p_hat`: `combine()` applies
 `f` to the starting values of its inputs, here a sum of 0 and a count of 0.
 
+`predictable()` checks this from how a process was built: a `lag()` is
+predictable, and so is anything built only from predictable processes. The
+bet itself is not, since it uses the observation.
+
+```{r}
+predictable(p_hat)
+predictable(lag(p_hat))
+predictable(bet)
+```
+
 ## Batches
 
 Some factors are computed from several observations at once. The mathematics
