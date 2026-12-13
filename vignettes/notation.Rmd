@@ -52,12 +52,12 @@ says how much data went in, not when the value is used.
 | `C <- combine(f, A, B)` | $C_t = f(A_t, B_t)$ |
 | `B <- lag(A)` | $B_t = A_{t-1}$ |
 | `B <- lag(A, k = 2)` | $B_t = A_{t-2}$ |
-| `C <- counter(A)` | $C_t = t$ |
-| `S <- running(A, f, start = s)` | $S_0 = s, \quad S_t = f(S_{t-1}, A_t)$ |
+| `B <- counter(A)` | $B_t = t$ |
+| `B <- running(A, f, start = b)` | $B_0 = b, \quad B_t = f(B_{t-1}, A_t)$ |
 | `S <- running_sum(A)` | $S_t = \sum_{i \le t} A_i$ |
 | `B <- running_mean(A)` | $B_t = \frac{1}{t} \sum_{i \le t} A_i$ |
 | `V <- running_variance(A)` | $V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2$, with $B$ the running mean |
-| `R <- remaining_mean(A, pop_size = N, pop_mean = mu)` | $R_t = \dfrac{N \mu - \sum_{i \le t} A_i}{N - t}$ |
+| `B <- remaining_mean(A, pop_size = N, pop_mean = mu)` | $B_t = \dfrac{N \mu - \sum_{i \le t} A_i}{N - t}$ |
 | `B <- product_process(A)` | $B_0 = 1, \quad B_t = \prod_{i \le t} A_i$ |
 | `B <- stopped(A, stopping_time = tau)` | $B_t = A_{t \wedge \tau}$ |
 | `C <- min_process(A, B)` | $C_t = \min\{A_t, B_t\}$ |
@@ -100,7 +100,7 @@ natural one, and some have none:
 | `product_process()`, `min_process()`, `mean_process()` | $1$ |
 | `counter()`, `running_sum()` | $0$ |
 | `remaining_mean()` | $\mu$, the population mean |
-| `running(A, f, start = s)` | $s$ |
+| `running(A, f, start = b)` | $b$ |
 | `combine(f, A, B)` | $f(A_0, B_0)$ |
 | `lag(A)`, `stopped(A, ...)` | $A_0$ |
 | `observations()` | none (`NA`) |
