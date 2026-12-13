@@ -36,9 +36,8 @@ rules hold throughout.
 2. **$A_0$ is the value before any data**, where there is a meaningful one:
    what `value(A)` gives before the first observation. It is not part of the
    path. See the next section.
-3. **Capitals are processes; lower-case letters are ordinary functions and
-   constants.** $f$ is a function you write, $N$ and $\mu$ are numbers you
-   supply, and $A$, $B$, $M$ are processes.
+3. **A capital with a time subscript, such as $A_t$, is usually a process.**
+   Other symbols are ordinary functions and numbers.
 
 Rule 1 has a consequence worth stating early. Many papers write $\eta_t$ for
 an estimate that is *used* at observation $t$ and so was computed from the
