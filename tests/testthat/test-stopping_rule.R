@@ -1,7 +1,9 @@
 # Fair coin against p = 0.7: factors 1.4 (heads) and 0.6 (tails)
 lr <- function(x) ifelse(x == 1, 0.7, 0.3) / 0.5
 
-# A process with the given path: the running product of its ratios
+# A process with the given path: the running product of its ratios. The path
+# is only right up to rounding (the product is kept as a log), so thresholds in
+# these tests sit clear of its values, not exactly on them.
 with_path <- function(values) {
   p <- product_process(function(x) x)
   update(p, new_x = values / c(1, values[-length(values)]))
@@ -12,7 +14,7 @@ test_that("above and below give the first crossing", {
   p <- with_path(c(2, 5, 3, 0.5, 8))
 
   expect_identical(stopping_time(above(4), p), 2L)
-  expect_identical(stopping_time(below(0.5), p), 4L)
+  expect_identical(stopping_time(below(1), p), 4L)
   expect_identical(stopping_time(above(100), p), NA_integer_)
   expect_identical(stopping_time(below(0.1), p), NA_integer_)
 })
@@ -88,7 +90,7 @@ test_that("after fires at the nth observation", {
 test_that("| takes the earlier stopping time and & the later", {
   p <- with_path(c(2, 5, 3, 0.5, 8))
   early <- above(4)   # fires at 2
-  late <- below(0.5)  # fires at 4
+  late <- below(1)    # fires at 4
   never <- above(100)
 
   expect_identical(stopping_time(early | late, p), 2L)
