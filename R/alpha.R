@@ -107,7 +107,9 @@ alpha_mart <- function(x = observations(), N = Inf, mu = 1 / 2, u = 1,
   mart <- product_process(term)
   mart@description <- "ALPHA martingale"
   # For plot(): drawn as one box when it is part of something larger
-  mart@state$unit <- list(label = "alpha_mart()", inputs = list(x))
+  mart@state$unit <- list(
+    label = "alpha_mart()", sub = "ALPHA martingale", inputs = list(x)
+  )
   mart
 }
 

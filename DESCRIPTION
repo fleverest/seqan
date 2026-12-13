@@ -18,6 +18,7 @@ Depends:
     R (>= 4.1.0)
 Imports:
     graphics,
+    grid,
     S7 (>= 0.2.2),
     stats,
     utils
@@ -41,10 +42,10 @@ Collate:
     'product_process.R'
     'summaries.R'
     'alpha.R'
-    'rebalanced.R'
     'sequential_test.R'
     'stopped.R'
     'plot.R'
+    'rebalanced.R'
     'sources.R'
     'sprt.R'
     'zzz.R'

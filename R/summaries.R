@@ -530,15 +530,17 @@ running_moments <- function(values, carry = NULL) {
 # summary after each of the new `values` of `x`, which are those from
 # observation `from` on, as list(values =, carry =). `carry` is what it
 # returned as `carry` for the values before them, NULL at the beginning.
-summarise_process <- function(x, summarise, start, description,
+summarise_process <- function(x, summarise, start, description, draw,
                               predictable = "inputs") {
-  derive(
+  summary <- derive(
     list(x),
     extend = function(carry, new, from, to) summarise(carry, new[[1L]], from),
     start = function(initials) start,
     description = description,
     predictable = predictable
   )
+  # For plot(): the function that made it, and what it keeps
+  drawn_as(summary, draw[1L], draw[2L], "accumulate")
 }
 
 #' @rdname running_summaries
@@ -560,7 +562,8 @@ running_sum <- function(x = NULL, stream = NULL) {
       }
       list(values = sums, carry = list(total = sums[length(sums)]))
     },
-    start = 0, description = "Running sum"
+    start = 0, description = "Running sum",
+    draw = c("running_sum()", "sum so far")
   )
 }
 
@@ -590,7 +593,8 @@ running_extreme <- function(x, stream, cumulative, start, what, description) {
         carry = list(extreme = extremes[length(extremes)])
       )
     },
-    start = start, description = description
+    start = start, description = description,
+    draw = c(what, paste(sub("running ", "", tolower(description)), "so far"))
   )
 }
 
@@ -620,7 +624,8 @@ running_mean <- function(x = NULL, stream = NULL) {
       after <- running_moments(values, carry)
       list(values = after$means, carry = after$carry)
     },
-    start = NaN, description = "Running mean"
+    start = NaN, description = "Running mean",
+    draw = c("running_mean()", "mean so far")
   )
 }
 
@@ -638,7 +643,8 @@ running_variance <- function(x = NULL, stream = NULL) {
       after <- running_moments(values, carry)
       list(values = after$variances, carry = after$carry)
     },
-    start = NaN, description = "Running variance"
+    start = NaN, description = "Running variance",
+    draw = c("running_variance()", "variance so far")
   )
 }
 
@@ -681,7 +687,8 @@ remaining_mean <- function(x = NULL, pop_size, pop_mean, stream = NULL) {
       list(values = remaining, carry = list(total = sums[length(sums)]))
     },
     start = pop_mean,
-    description = "Mean of the unsampled part of a finite population"
+    description = "Mean of the unsampled part of a finite population",
+    draw = c("remaining_mean()", "mean of what is left")
   )
 }
 
@@ -698,6 +705,7 @@ counter <- function(x = NULL, stream = NULL) {
       list(values = seq.int(from, length.out = n_records(values)))
     },
     start = 0L, description = "Data point counter",
+    draw = c("counter()", "how many so far"),
     # The count does not depend on what was observed
     predictable = "always"
   )
