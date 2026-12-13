@@ -382,73 +382,8 @@ $$P_{H_0}\!\left(\tau < \infty\right) \le \alpha$$
 seqan does the arithmetic and leaves that premise to you: it cannot check
 that $M$ is an e-process.
 
-## Two complete tests
+## Complete tests
 
-### ALPHA, sampling without replacement
-
-A population of $N$ values in $[0, u]$ is sampled without replacement, and
-$H_0$ says its mean is $\mu$. Two summaries of the sample $A_1, A_2, \dots$
-are kept: the mean of what is left of the population if $H_0$ is true, and an
-estimate of the population mean that starts at a guess $\eta_0$.
-
-$$m_t = \frac{N \mu - \sum_{i \le t} A_i}{N - t}, \qquad
-\eta_t = \frac{d\,\eta_0 + \sum_{i \le t} A_i}{d + t}$$
-
-The factor for observation $t$ uses both as they stood before it:
-
-$$F_t = \frac{A_t}{m_{t-1}} \cdot \frac{\eta_{t-1} - m_{t-1}}{u - m_{t-1}}
-      + \frac{u - \eta_{t-1}}{u - m_{t-1}}, \qquad
-M_t = \prod_{i \le t} F_i$$
-
-```{r}
-alpha_mart <- function(a, eta0, N, mu = 1 / 2, u = 1, d = 100) {
-  m   <- remaining_mean(a, pop_size = N, pop_mean = mu)                  # m_t
-  eta <- combine(\(sum, t) (d * eta0 + sum) / (d + t),
-                 running_sum(a), counter(a))                             # eta_t
-  f   <- combine(
-    \(a, m, eta) a / m * (eta - m) / (u - m) + (u - eta) / (u - m),      # F_t
-    a, lag(m), lag(eta)                                                  # A_t, m_{t-1}, eta_{t-1}
-  )
-  product_process(f)                                                     # M_t
-}
-```
-
-The published martingale also keeps $\eta_{t-1}$ strictly between $m_{t-1}$
-and $u$, and treats the cases $m_{t-1} \le 0$ and $m_{t-1} > u$ separately.
-`vignette("building-test-processes")` has that version; the lines above are
-its core.
-
-### A plurality audit
-
-Ballots $X_t$ name a candidate. The reported winner is $w$, and for each
-loser $\ell$ an assorter recodes the ballots:
-
-$$A^{(\ell)}_t = a_\ell(X_t), \qquad
-a_\ell(x) = \begin{cases} 1 & x = w \\ 0 & x = \ell \\ \tfrac12 & \text{otherwise} \end{cases}$$
-
-The winner really beat $\ell$ exactly when the mean of $A^{(\ell)}$ over all
-ballots is above $\tfrac12$. Each loser gets an ALPHA martingale
-$M^{(\ell)}$ for the null that it is not, stopped when it first reaches
-$1/\alpha$. The audit confirms the outcome once every one of them has:
-
-$$\tau_\ell = \min\{t : M^{(\ell)}_t \ge 1/\alpha\}, \qquad
-M_t = \min_\ell M^{(\ell)}_{t \wedge \tau_\ell}, \qquad
-\tau = \min\{t : M_t \ge 1/\alpha\}$$
-
-```{r}
-plurality_audit <- function(winner, losers, eta0, N, alpha = 0.05) {
-  x <- observations()                                              # X_t
-  tau <- above(1 / alpha)                                          # reaching 1 / alpha
-  stopped_marts <- lapply(losers, function(loser) {
-    a <- combine(\(x) (1 + (x == winner) - (x == loser)) / 2, x)   # A_t for this loser
-    stopped(alpha_mart(a, eta0, N), stopping_time = tau)           # M stopped at tau_l
-  })
-  sequential_test(min_process(stopped_marts), reject = tau)        # M_t and tau
-}
-
-set.seed(7)
-ballots <- sample(rep(1:3, c(5500, 3000, 1500)))
-audit <- plurality_audit(winner = 1, losers = 2:3, eta0 = 0.6, N = 10000)
-update(audit, new_x = ballots[1:1000])
-stopping_time(audit)
-```
+`vignette("building-test-processes")` puts these pieces together twice: the
+ALPHA martingale for sampling without replacement, and a risk-limiting audit
+of a plurality election built from several of them.
