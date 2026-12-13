@@ -48,21 +48,24 @@ says how much data went in, not when the value is used.
 
 | Code | Mathematics |
 |:-----|:------------|
-| `observations()` | $X_t$ |
-| `combine(f, A, B)` | $f(A_t, B_t)$ |
-| `lag(A)` | $A_{t-1}$ |
-| `lag(A, k = 2)` | $A_{t-2}$ |
-| `running(A, f, start = s)` | $S_0 = s, \quad S_t = f(S_{t-1}, A_t)$ |
-| `counter(A)` | $t$ |
-| `running_sum(A)` | $\sum_{i \le t} A_i$ |
-| `running_mean(A)` | $\bar A_t = \frac{1}{t} \sum_{i \le t} A_i$ |
-| `running_variance(A)` | $\frac{1}{t} \sum_{i \le t} (A_i - \bar A_t)^2$ |
-| `remaining_mean(A, pop_size = N, pop_mean = mu)` | $\dfrac{N \mu - \sum_{i \le t} A_i}{N - t}$ |
-| `product_process(F)` | $M_0 = 1, \quad M_t = \prod_{i \le t} F_i$ |
-| `product_process(f, x = A)` | $M_t = \prod_{i \le t} f(A_i)$ |
-| `stopped(M, stopping_time = tau)` | $M_{t \wedge \tau}$ |
-| `min_process(M1, M2)` | $\min\{M^{(1)}_t, M^{(2)}_t\}$ |
-| `mean_process(M1, M2, weights = w)` | $w_1 M^{(1)}_t + w_2 M^{(2)}_t$ |
+| `X <- observations()` | $X_t$, the data |
+| `C <- combine(f, A, B)` | $C_t = f(A_t, B_t)$ |
+| `B <- lag(A)` | $B_t = A_{t-1}$ |
+| `B <- lag(A, k = 2)` | $B_t = A_{t-2}$ |
+| `S <- running(A, f, start = s)` | $S_0 = s, \quad S_t = f(S_{t-1}, A_t)$ |
+| `C <- counter(A)` | $C_t = t$ |
+| `S <- running_sum(A)` | $S_t = \sum_{i \le t} A_i$ |
+| `B <- running_mean(A)` | $B_t = \frac{1}{t} \sum_{i \le t} A_i$ |
+| `V <- running_variance(A)` | $V_t = \frac{1}{t} \sum_{i \le t} (A_i - B_t)^2$, with $B$ the running mean |
+| `R <- remaining_mean(A, pop_size = N, pop_mean = mu)` | $R_t = \dfrac{N \mu - \sum_{i \le t} A_i}{N - t}$ |
+| `M <- product_process(F)` | $M_0 = 1, \quad M_t = \prod_{i \le t} F_i$ |
+| `M <- product_process(f, x = A)` | $M_0 = 1, \quad M_t = \prod_{i \le t} f(A_i)$ |
+| `S <- stopped(M, stopping_time = tau)` | $S_t = M_{t \wedge \tau}$ |
+| `L <- min_process(M1, M2)` | $L_t = \min\{M^{(1)}_t, M^{(2)}_t\}$ |
+| `W <- mean_process(M1, M2, weights = w)` | $W_t = w_1 M^{(1)}_t + w_2 M^{(2)}_t$ |
+
+Each row names its result, so the left side reads as the right: the process
+assigned in the code is the one defined by the formula.
 
 A few notes on the table.
 
@@ -282,7 +285,7 @@ section.
 $$M_t = \prod_{k \,:\, n_k \le t} E_k\!\left(A_{n_{k-1}+1}, \dots, A_{n_k}\right)$$
 
 ```{r, eval = FALSE}
-product_process(conditional = choose, x = A)
+M <- product_process(conditional = choose, x = A)
 ```
 
 ## Stopping times
@@ -292,30 +295,30 @@ first observation at which the rule fires.
 
 | Code | Mathematics |
 |:-----|:------------|
-| `below(c)` | $\tau = \min\{t \ge 1 : M_t \le c\}$ |
-| `after(n)` | $\tau = n$ |
 | `tau <- above(c)` | $\tau = \min\{t \ge 1 : M_t \ge c\}$ |
-| `stopping_time(tau, M)` | the value of $\tau$, or `NA` while $\tau > t$ |
-| `stopped(M, stopping_time = tau)` | $M_{t \wedge \tau}$ |
+| `tau <- below(c)` | $\tau = \min\{t \ge 1 : M_t \le c\}$ |
+| `tau <- after(n)` | $\tau = n$ |
+| `tau <- tau1 | tau2` | $\tau = \tau_1 \wedge \tau_2$, the earlier of the two |
+| `tau <- tau1 & tau2` | $\tau = \tau_1 \vee \tau_2$, the later of the two |
+| `S <- stopped(M, stopping_time = tau)` | $S_t = M_{t \wedge \tau}$ |
+
+`stopping_time(tau, M)` gives the value of $\tau$ for the process $M$, or `NA`
+while it has not been reached.
 
 Name a stopping rule `tau` in code, as the stopping time is named on paper.
-Rules combine with `|` and `&`:
-
-- `tau1 | tau2` is $\tau_1 \wedge \tau_2$, the earlier of the two.
-- `tau1 & tau2` is $\tau_1 \vee \tau_2$, the later of the two.
 
 A rule does not name a process: `above(20)` is "the first time *it* reaches
 20", and becomes a $\tau$ only when applied to some $M$. The stopped process
-$M_{t \wedge \tau}$ follows $M$ up to $\tau$ and stays at $M_\tau$ from then
-on.
+$S_t = M_{t \wedge \tau}$ follows $M$ up to $\tau$ and stays at $M_\tau$ from
+then on.
 
 ## Tests
 
 A sequential test watches a process and decides at a stopping time:
 
 ```{r, eval = FALSE}
-tau <- above(1 / alpha)
-sequential_test(M, reject = tau)
+tau  <- above(1 / alpha)
+test <- sequential_test(M, reject = tau)
 ```
 
 $$\tau = \min\{t \ge 1 : M_t \ge 1/\alpha\}, \qquad \text{reject } H_0 \text{ at } \tau$$
