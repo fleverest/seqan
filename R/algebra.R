@@ -87,13 +87,23 @@ NULL
 #' every component has been above it at some point, which happens at least as
 #' often, and it is still an e-process because a stopped e-process is one.
 #'
-#' The weights of `mean_process()` must be fixed in advance. Choosing them
-#' from the data seen so far is not valid: weights that follow whichever
-#' component is currently largest would give the running maximum, which is not
-#' an e-process. Weights that adapt are a different construction, in which
-#' the wealth is rebalanced between the components before each observation.
-#' That is valid only when every component is a product of e-variables, not
-#' for e-processes in general, and seqan does not offer it yet.
+#' `mean_process()` is a *mixture*: the wealth is split once, in the
+#' proportions given by `weights`, and each share is left to grow. Its weights
+#' must be fixed in advance. Choosing them from the data seen so far is not
+#' valid: weights that follow whichever component is currently largest would
+#' give the running maximum, which is not an e-process.
+#'
+#' Weights that adapt are a different construction, [rebalanced()], in which
+#' the wealth is divided again before each observation. `mean_process()` is
+#' the special case of it in which the wealth is never moved: with weights
+#' \eqn{\pi_j}, the share in component \eqn{A^{(j)}} before observation
+#' \eqn{t} has drifted to
+#' \eqn{\pi_j A^{(j)}_{t-1} / \sum_k \pi_k A^{(k)}_{t-1}}, and rebalancing
+#' to those proportions changes nothing. The two ask different things of
+#' their components. A mean of e-processes is an e-process, whatever they
+#' are. Rebalancing uses how each component moves from one observation to
+#' the next, and is valid only when each is a test supermartingale, as a
+#' product of e-variables is.
 #'
 #' The components share one clock. `update()` on the combined process passes
 #' the same data to every process underneath, each of which receives it once,

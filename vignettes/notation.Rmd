@@ -66,7 +66,7 @@ says how much data went in, not when the value is used.
 | `B <- stopped(A, stopping_time = tau)` | $B_t = A_{t \wedge \tau}$ |
 | `C <- min_process(A, B)` | $C_t = \min\{A_t, B_t\}$ |
 | `C <- mean_process(A, B, weights = w)` | $C_t = w_1 A_t + w_2 B_t$ |
-| `C <- rebalanced(A, B, weights = w)` | $C_t = \prod_{i \le t} \bigl(w^{(1)}_{i-1} F^{(1)}_i + w^{(2)}_{i-1} F^{(2)}_i\bigr)$, for products $A$ and $B$ of factors $F^{(1)}$ and $F^{(2)}$; see [Rebalancing](#rebalancing) |
+| `C <- rebalanced(A, B, weights = w)` | $C_t = \prod_{i \le t} \Bigl(w^{(1)}_{i-1} \dfrac{A_i}{A_{i-1}} + w^{(2)}_{i-1} \dfrac{B_i}{B_{i-1}}\Bigr)$, for products $A$ and $B$; see [Rebalancing](#rebalancing) |
 
 Each row names its result, so the left side reads as the right: the process
 assigned in the code is the one defined by the formula.
@@ -131,7 +131,7 @@ value(product_process(combine(\(x) x, x)))
 ## Predictable means lagged
 
 A bet on observation $t$ may use anything seen before it, but not $X_t$
-itself. On paper that reads "$F_t$ depends on $X_t$ and on quantities with
+itself. On paper that reads "$B_t$ depends on $X_t$ and on quantities with
 subscript $t - 1$". In code it reads "everything but the observation is
 wrapped in `lag()`". **A subscript $t - 1$ in the mathematics is a `lag()` in
 the code**, and that is the one thing to check when reading a test.
@@ -140,8 +140,8 @@ Take a bet against a fair coin, $H_0 : p = \tfrac12$, that guesses the chance
 of heads from the flips so far. With $X_t \in \{0, 1\}$:
 
 $$\hat p_t = \frac{1 + \sum_{i \le t} X_i}{2 + t}, \qquad
-F_t = \frac{\hat p_{t-1}^{\,X_t} \, (1 - \hat p_{t-1})^{1 - X_t}}{1/2}, \qquad
-M_t = \prod_{i \le t} F_i$$
+B_t = \frac{\hat p_{t-1}^{\,X_t} \, (1 - \hat p_{t-1})^{1 - X_t}}{1/2}, \qquad
+M_t = \prod_{i \le t} B_i$$
 
 ```{r}
 x     <- observations()
@@ -156,7 +156,7 @@ m     <- product_process(bet)
 | $\sum_{i \le t} X_i$ and $t$ | `running_sum(x)` and `counter(x)` |
 | $\hat p_t$ | `p_hat` |
 | $\hat p_{t-1}$ | `lag(p_hat)` |
-| $F_t$, a function of $X_t$ and $\hat p_{t-1}$ | `bet`, a `combine()` of `x` and `lag(p_hat)` |
+| $B_t$, a function of $X_t$ and $\hat p_{t-1}$ | `bet`, a `combine()` of `x` and `lag(p_hat)` |
 | $M_t$ | `m` |
 
 $\hat p_0 = \tfrac12$ is the starting value of `p_hat`: `combine()` applies
@@ -388,34 +388,32 @@ product of the factors so far is `evidence(B)`, which is the same number as
 ## Rebalancing
 
 `min_process()` and `mean_process()` combine the *values* of processes.
-`rebalanced()` combines the *factors* of product processes. Take products
-$M^{(1)}, \dots, M^{(J)}$ with factors $F^{(1)}, \dots, F^{(J)}$, so that
-$M^{(j)}_t = \prod_{i \le t} F^{(j)}_i$. Before each observation the wealth
-is divided between them with weights $w^{(j)}_{t-1}$, which are non-negative,
-sum to 1, and are known before the observation:
+`rebalanced()` combines what product processes multiply by at each
+observation. Take products $A^{(1)}, \dots, A^{(J)}$, each starting at 1.
+Before each observation the wealth is divided between them with weights
+$w^{(j)}_{t-1}$, which are non-negative, sum to 1, and are known before the
+observation:
 
-$$B_0 = 1, \qquad B_t = \prod_{i \le t} \; \sum_{j} w^{(j)}_{i-1} F^{(j)}_i$$
+$$B_0 = 1, \qquad B_t = \prod_{i \le t} \; \sum_{j} w^{(j)}_{i-1}
+\frac{A^{(j)}_i}{A^{(j)}_{i-1}}$$
 
-The subscript $t - 1$ on the weights is the same rule as before: they may use
-anything up to the previous observation. A common choice makes them follow
-how each product has done so far, through a function $g$:
-
-$$w^{(j)}_{t-1} = \frac{g\bigl(M^{(j)}_{t-1}\bigr)}{\sum_k g\bigl(M^{(k)}_{t-1}\bigr)}$$
+The ratio $A^{(j)}_i / A^{(j)}_{i-1}$ is the factor that component $j$
+multiplied by at observation $i$. The subscript $t - 1$ on the weights is the
+same rule as before: they may use anything up to the previous observation.
 
 ```{r}
 flips <- observations()                                               # X_t
-m_1 <- product_process(combine(\(x) ifelse(x == 1, 1.4, 0.6), flips)) # M^(1)
-m_2 <- product_process(combine(\(x) ifelse(x == 1, 0.6, 1.4), flips)) # M^(2)
+a_1 <- product_process(combine(\(x) ifelse(x == 1, 1.4, 0.6), flips)) # A^(1)
+a_2 <- product_process(combine(\(x) ifelse(x == 1, 0.6, 1.4), flips)) # A^(2)
 
-b <- rebalanced(m_1, m_2, weights = \(m) m^2)                         # B_t
+b <- rebalanced(a_1, a_2, weights = \(m) m^2)                         # B_t
 ```
 
 | Mathematics | Code |
 |:------------|:-----|
-| $M^{(1)}, M^{(2)}$ | `m_1`, `m_2`, which must be product processes |
-| $F^{(1)}_t, F^{(2)}_t$ | their factors, which `rebalanced()` takes from them |
-| $g$, here $g(m) = m^2$ | `weights = \(m) m^2` |
-| $M^{(j)}_{t-1}$, the argument of $g$ | supplied by `rebalanced()`, already lagged, as a proportion of the largest |
+| $A^{(1)}, A^{(2)}$ | `a_1`, `a_2`, which must be product processes |
+| $A^{(j)}_t / A^{(j)}_{t-1}$ | their factors, which `rebalanced()` takes from them |
+| $w_{t-1}$ as a function of $A^{(1)}_{t-1}, \dots, A^{(J)}_{t-1}$ | `weights = \(m) m^2`; `rebalanced()` supplies the values, already lagged, as proportions of the largest |
 | $B_t$ | `b` |
 
 The function is handed the values from before each observation, so weights
@@ -423,29 +421,112 @@ written this way cannot depend on the observation they are used for. Weights
 may also be processes of your own, `weights = list(W1, W2)`, and
 `rebalanced()` then insists that each is `predictable()`.
 
-Two special cases show what the weights do.
+### Weights that follow the values
 
-- With $g(m) = m$ the wealth is never moved, and the result is the equally
-  weighted `mean_process()`:
-  $B_t = \tfrac{1}{J} \sum_j M^{(j)}_t$.
-- With constant weights the wealth is brought back to the same split before
-  every observation, which is a different process.
+The usual functions of the values are powers,
+
+$$w^{(j)}_{t-1} \propto \bigl(A^{(j)}_{t-1}\bigr)^{\eta}
+= \exp\bigl(\eta \log A^{(j)}_{t-1}\bigr)$$
+
+which are the *exponential weights* of prediction with expert advice, with
+learning rate $\eta$: read the log of a component's value as minus its loss
+so far.
+
+| $\eta$ | Code | What it does |
+|:-------|:-----|:-------------|
+| $1$ | `weights = \(m) m` | Never moves the wealth. The result is `mean_process()` with equal weights, $B_t = \tfrac{1}{J} \sum_j A^{(j)}_t$: the Bayesian mixture, and Vovk's aggregating algorithm for log loss. |
+| $2$ | `weights = \(m) m^2` | Moves wealth towards the components that have done well. |
+| $\infty$ | `weights = \(m) m == 1` | Puts everything on the current leader. |
+
+$\eta = 1$ is the largest learning rate with a guarantee: the mixture is
+never less than $1/J$ of the best component. In the audit literature the
+three rows are the Linear, Quadratic and Largest weights of AWAIRE.
+
+That the first row is `mean_process()` is worth seeing once. Split the wealth
+with proportions $\pi_j$ and never touch it. Before observation $t$ the share
+in component $j$ has drifted to
+
+$$w^{(j)}_{t-1} = \frac{\pi_j A^{(j)}_{t-1}}{\sum_k \pi_k A^{(k)}_{t-1}}$$
+
+and with those weights the product above telescopes to
+$B_t = \sum_j \pi_j A^{(j)}_t$. So `mean_process()` is the special case of
+`rebalanced()` in which the wealth is left alone. Constant weights are a
+different process, because the wealth is brought back to the same split
+before every observation:
 
 ```{r}
 set.seed(1)
 update(flips, new_x = rbinom(60, 1, 0.7))
 
-value(rebalanced(m_1, m_2, weights = \(m) m))
-value(mean_process(m_1, m_2))
-value(rebalanced(m_1, m_2, weights = c(0.5, 0.5)))
+value(rebalanced(a_1, a_2, weights = \(m) m))
+value(mean_process(a_1, a_2))
+value(rebalanced(a_1, a_2, weights = c(0.5, 0.5)))
 ```
 
 Here the constant split gives exactly 1: half the wealth gains 40% and the
 other half loses 40% at every flip, whichever way it lands.
 
+### The F-weighted portfolio
+
+A constant split $b = (b^{(1)}, \dots, b^{(J)})$ is a *constant rebalanced
+portfolio*, with wealth
+
+$$S_t(b) = \prod_{i \le t} \sum_j b^{(j)} \frac{A^{(j)}_i}{A^{(j)}_{i-1}}$$
+
+Which $b$ is best is known only afterwards. The *F-weighted portfolio* puts
+a prior $F$ on $b$ and holds the mixture of all of them:
+
+$$B_t = \int S_t(b) \, dF(b)$$
+
+With a uniform or Dirichlet prior this is Cover's universal portfolio. It is
+a `mean_process()` whose components are themselves `rebalanced()`, and by the
+same telescoping as before it is also a single `rebalanced()`, with weights
+that average the portfolios by how each has done so far:
+
+$$w_{t-1} = \frac{\int b \, S_{t-1}(b) \, dF(b)}{\int S_{t-1}(b) \, dF(b)}$$
+
+These weights depend on the whole history, not only on the components'
+current values, so they are given as a rule that keeps a state:
+`f_weighted()`. It takes a prior on finitely many portfolios, for which the
+integrals are sums and the result is exact.
+
+```{r}
+share  <- seq(0, 1, by = 0.1)
+splits <- cbind(share, 1 - share)                 # eleven portfolios b
+f      <- rep(1 / 11, 11)                         # F: equal mass on each
+
+b <- rebalanced(a_1, a_2, weights = f_weighted(splits, prior = f))   # B_t
+value(b)
+
+# The same number as a mean of constant rebalanced portfolios
+s <- lapply(share, \(b1) rebalanced(a_1, a_2, weights = c(b1, 1 - b1)))  # S(b)
+value(mean_process(s, weights = f))
+```
+
+| Mathematics | Code |
+|:------------|:-----|
+| $b$, a portfolio | a row of `splits` |
+| $F$, a prior on portfolios | `prior = f`, one mass for each row |
+| $S_t(b)$ | `rebalanced(a_1, a_2, weights = c(b1, 1 - b1))` |
+| $B_t = \int S_t(b) \, dF(b)$ | `rebalanced(a_1, a_2, weights = f_weighted(splits, prior = f))` |
+
+There is no closed form here for a continuous $F$. To approximate one,
+choose the portfolios yourself, for instance by drawing them from it; the
+result is exact for the portfolios drawn and approximate for the prior they
+were drawn from. `?f_weighted` has an example, and `weight_rule()` is how to
+write other rules that keep a state.
+
+### What rebalancing is valid for
+
 If every factor of every component has expectation at most 1 given the past
 whenever all of their null hypotheses hold, so does the blended factor. $B$
-is then a test supermartingale for the *intersection* of those hypotheses.
+is then a test supermartingale for the *intersection* of those hypotheses,
+whichever weights are used, the F-weighted ones included.
+
+This asks more than `mean_process()` does. A mean of e-processes is an
+e-process. Rebalancing needs each component to be a test supermartingale, as
+a product of e-variables is, because it uses the components' factors one
+observation at a time.
 
 ## Stopping times
 
