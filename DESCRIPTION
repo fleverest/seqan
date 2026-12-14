@@ -40,11 +40,12 @@ Collate:
     'product_process.R'
     'summaries.R'
     'alpha.R'
-    'rebalanced.R'
     'sequential_test.R'
+    'stopped.R'
+    'mermaid.R'
+    'rebalanced.R'
     'sources.R'
     'sprt.R'
-    'stopped.R'
     'zzz.R'
 Config/Needs/website: pkgdown
 Config/Needs/coverage: covr

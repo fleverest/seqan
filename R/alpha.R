@@ -98,22 +98,18 @@ alpha_mart <- function(x = observations(), N = Inf, mu = 1 / 2, u = 1,
   var <- stats::lag(running_variance(x))
   m <- stats::lag(remaining_mean(x, pop_size = N, pop_mean = mu))
 
-  eta <- combine(
-    function(total, seen, var, m) {
-      do.call(
-        estim_mean, c(list(total, seen, var, m, mu = mu, u = u), extra)
-      )
-    },
-    total, seen, var, m,
-    vectorised = TRUE
-  )
-  term <- combine(
-    function(x, m, eta) alpha_term(x, m, eta, u = u),
-    x, m, eta,
-    vectorised = TRUE
-  )
+  estimate <- function(total, seen, var, m) {
+    do.call(estim_mean, c(list(total, seen, var, m, mu = mu, u = u), extra))
+  }
+  factor <- function(x, m, eta) alpha_term(x, m, eta, u = u)
+  eta <- combine(estimate, total, seen, var, m, vectorised = TRUE)
+  term <- combine(factor, x, m, eta, vectorised = TRUE)
   mart <- product_process(term)
   mart@description <- "ALPHA martingale"
+  # For as_mermaid(): drawn as one box when it is part of something larger
+  mart@state$unit <- list(
+    label = "alpha_mart()", sub = "ALPHA martingale", inputs = list(x)
+  )
   mart
 }
 

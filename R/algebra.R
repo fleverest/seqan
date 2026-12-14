@@ -288,6 +288,13 @@ derived_process <- S7::new_class("derived_process",
   )
 )
 
+# How as_mermaid() draws a process: its label, a line of explanation, and whether it
+# holds data, accumulates, combines or decides. Returns the process.
+drawn_as <- function(process, label, sub, kind) {
+  process@state$draw <- list(label = label, sub = sub, kind = kind)
+  process
+}
+
 derive <- function(inputs, start, description, extend = NULL, compute = NULL,
                    predictable = "inputs") {
   derived_process(
@@ -524,6 +531,7 @@ check_numeric_path <- function(values, what) {
 #' @rdname process_algebra
 #' @export
 combine <- function(f, ..., vectorised = FALSE) {
+  f_name <- substitute(f)
   if (!is.function(f)) {
     stop("`f` must be a function.", call. = FALSE)
   }
@@ -572,11 +580,20 @@ combine <- function(f, ..., vectorised = FALSE) {
 
   # A vectorised function may look at its whole input (a cumulative sum,
   # say), so it is never given the new observations alone
-  derive(
+  combined <- derive(
     processes, start,
     extend = if (!vectorised) extend,
     compute = if (vectorised) compute,
     description = sprintf("Combination of %d processes", length(processes))
+  )
+  # For as_mermaid(): the function by name, if it was given by name
+  f_text <- paste(deparse(f_name), collapse = " ")
+  named <- is.name(f_name) ||
+    (is.call(f_name) && nchar(f_text) <= 24L &&
+       !grepl("^(function|\\\\)", f_text))
+  drawn_as(
+    combined, sprintf("combine(%s, ...)", if (named) f_text else "f"),
+    "at each observation", "combine"
   )
 }
 
@@ -672,12 +689,16 @@ S7::method(lag, process) <- function(x, k = 1L, default = NULL, ...) {
       )
     )
   }
-  derive(
+  lagged <- derive(
     list(x),
     start = function(initials) if (is.null(default)) initials[[1L]] else default,
     extend = extend,
     description = paste0(x@description, ", lagged"),
     predictable = "always"
+  )
+  drawn_as(
+    lagged, if (k == 1L) "lag()" else sprintf("lag(k = %d)", k),
+    "before each observation", "data"
   )
 }
 
@@ -747,6 +768,15 @@ process_operation <- function(op, e1, e2) {
     constant <- number(e1)
     combine(function(b) f(constant, b), e2, vectorised = TRUE)
   }
+  drawn_as(
+    result,
+    sprintf(
+      "%s %s %s",
+      if (is_process(e1)) "A" else format(e1), op,
+      if (is_process(e2)) { if (is_process(e1)) "B" else "A" } else format(e2)
+    ),
+    "at each observation", "combine"
+  )
   result@description <- sprintf(
     "%s %s %s",
     if (is_process(e1)) paste0("(", e1@description, ")") else format(e1),
@@ -770,6 +800,7 @@ for (op in c("+", "-", "*", "/", "^")) {
 # -A, with nothing on the left
 S7::method(`-`, list(process, S7::class_missing)) <- function(e1, e2) {
   result <- combine(function(a) -a, e1, vectorised = TRUE)
+  drawn_as(result, "-A", "at each observation", "combine")
   result@description <- paste0("-(", e1@description, ")")
   result
 }
@@ -807,12 +838,13 @@ running <- function(x, f, start) {
     }
     list(values = unlist(steps), carry = list(last = last))
   }
-  derive(
+  summary <- derive(
     list(x),
     start = function(initials) start,
     extend = extend,
     description = "Running summary"
   )
+  drawn_as(summary, "running()", "a summary so far", "accumulate")
 }
 
 # Predictable when built only from predictable processes, or always (a lag)

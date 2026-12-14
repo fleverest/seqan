@@ -138,6 +138,11 @@ rebalanced <- function(..., weights) {
 
   out <- product_process(blend)
   out@description <- describe_components("Rebalanced product", processes)
+  # For as_mermaid(): always one box, fed by the components
+  out@state$unit <- list(
+    label = "rebalanced()", sub = "wealth split at each observation",
+    inputs = processes, always = TRUE
+  )
   out
 }
 

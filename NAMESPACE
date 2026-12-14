@@ -3,6 +3,7 @@
 export(above)
 export(after)
 export(alpha_mart)
+export(as_mermaid)
 export(batch)
 export(batched)
 export(batches)
