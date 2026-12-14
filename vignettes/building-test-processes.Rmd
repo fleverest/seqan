@@ -141,7 +141,7 @@ The subscript is $t - 1$ because both are worked out from the first $t - 1$
 draws. The bet pays
 
 $$
-F_t = \frac{A_t}{m_{t-1}} \cdot \frac{\eta_{t-1} - m_{t-1}}{u - m_{t-1}}
+B_t = \frac{A_t}{m_{t-1}} \cdot \frac{\eta_{t-1} - m_{t-1}}{u - m_{t-1}}
   + \frac{u - \eta_{t-1}}{u - m_{t-1}}
 $$
 
@@ -150,7 +150,7 @@ which is expected to pay 1 or less if the null is true, for any `eta` between
 more than 1 if the truth is nearer `eta` than `m`. The martingale $M$ is the
 running product of these payoffs:
 
-$$M_0 = 1, \qquad M_t = \prod_{i \le t} F_i.$$
+$$M_0 = 1, \qquad M_t = \prod_{i \le t} B_i.$$
 
 As processes, that looks like this:
 
@@ -210,7 +210,7 @@ shrink_trunc <- function(total, seen, var, m, eta0, mu = 1 / 2, u = 1,
 ```
 
 Then the payoff of one draw, as an ordinary function of three numbers. This is
-$F_t$ above, with `x` $= A_t$, `m` $= m_{t-1}$ and `eta` $= \eta_{t-1}$, except
+$B_t$ above, with `x` $= A_t$, `m` $= m_{t-1}$ and `eta` $= \eta_{t-1}$, except
 that it is 1 when $m_{t-1} \ge u$ (the null is certain, so there is nothing to
 gain) and $\infty$ when $m_{t-1} < 0$ (the null is impossible), and that
 $A_t / m_{t-1}$ is taken to be 0 when $A_t = 0$, so that $m_{t-1} = 0$ does not
@@ -246,7 +246,7 @@ alpha_mart <- function(x, N, mu = 1 / 2, u = 1, estim_mean = shrink_trunc,
     total, seen, var, m, vectorised = TRUE
   )
   term <- combine(
-    \(x, m, eta) alpha_term(x, m, eta, u = u),                    # F_t
+    \(x, m, eta) alpha_term(x, m, eta, u = u),                    # B_t
     x, m, eta, vectorised = TRUE
   )
   product_process(term)                                           # M_t
@@ -268,7 +268,7 @@ Each line of `alpha_mart()` is one or two boxes.
 | `remaining_mean(x, pop_size = N, pop_mean = mu)` | `remaining_mean()` | If the whole population had mean $\mu$, the mean of the part not yet drawn: $m_t$. |
 | `total <- lag(...)`, `seen <- lag(...)`, `var <- lag(...)`, `m <- lag(...)` | The four `lag()` boxes | Each summary as it stood before the draw: $S_{t-1}$, $t - 1$, $V_{t-1}$ and $m_{t-1}$. $m_{t-1}$ is the null's claim about the next draw. |
 | `eta <- combine(...)` | `combine(estimate, ...)` | The guess at the mean, from the four lagged summaries: $\eta_{t-1}$. |
-| `term <- combine(...)` | `combine(factor, ...)` | The payoff of each draw, from the score, $m_{t-1}$ and $\eta_{t-1}$: $F_t$. |
+| `term <- combine(...)` | `combine(factor, ...)` | The payoff of each draw, from the score, $m_{t-1}$ and $\eta_{t-1}$: $B_t$. |
 | `product_process(term)` | `product_process()` | The running product of the payoffs: $M_t$. |
 
 The four `lag()` calls are the row of grey boxes with heavy outlines. Everything above them
@@ -572,12 +572,12 @@ reject is that *both* pairwise nulls hold at once: candidate 2 has no more
 votes than either of the others.
 
 With $M^{(l)}$ the ALPHA martingale for "candidate 2 beat candidate $l$",
-with factors $F^{(l)}$, the audit shares its wealth between the two bets
-before each ballot, in proportions $w^{(l)}_{t-1}$ decided from the ballots
-so far:
+the audit shares its wealth between the two bets before each ballot, in
+proportions $w^{(l)}_{t-1}$ decided from the ballots so far:
 
-$$B_t = \prod_{i \le t} \sum_l w^{(l)}_{i-1} F^{(l)}_i, \qquad
-\tau = \min\{t : B_t \ge 1/\alpha\}.$$
+$$C_t = \prod_{i \le t} \sum_l w^{(l)}_{i-1}
+\frac{M^{(l)}_i}{M^{(l)}_{i-1}}, \qquad
+\tau = \min\{t : C_t \ge 1/\alpha\}.$$
 
 ```{r, echo = FALSE, results = "asis"}
 local({

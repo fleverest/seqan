@@ -188,10 +188,10 @@ the function giving it is the *e-variable*.
 In seqan your wealth is a `product_process()`: the running product of one
 factor per flip. seqan only does the multiplying. When each factor is an
 e-variable given the flips before it, as here, the product is an e-process,
-and that is what makes rejecting at `1 / alpha` a valid test. With $F_t$ the factor
+and that is what makes rejecting at `1 / alpha` a valid test. With $B_t$ the factor
 for flip $t$ and $M$ your wealth,
 
-$$M_0 = 1, \qquad M_t = \prod_{i \le t} F_i, \qquad
+$$M_0 = 1, \qquad M_t = \prod_{i \le t} B_i, \qquad
 \tau = \min\{t : M_t \ge 1/\alpha\}.$$
 
 
@@ -281,7 +281,7 @@ starts at zero): if heads has come up a fraction `p_hat` of the time, stake
 On paper, with $\hat p_{t-1}$ the proportion after $t - 1$ flips,
 
 $$\hat p_{t-1} = \frac{1 + \sum_{i \le t-1} X_i}{2 + (t - 1)}, \qquad
-F_t = \begin{cases} 2 \hat p_{t-1} & X_t = 1 \\
+B_t = \begin{cases} 2 \hat p_{t-1} & X_t = 1 \\
 2 (1 - \hat p_{t-1}) & X_t = 0. \end{cases}$$
 
 ```{r}

@@ -9,6 +9,7 @@ articles:
   - seqan
   - building-test-processes
   - notation
+  - f-weighted
   - confidence-sequences
 
 reference:
@@ -25,6 +26,8 @@ reference:
   - lag.process
   - process_arithmetic
   - rebalanced
+  - f_weighted
+  - weight_rule
   - predictable
 - title: Products and batches
   desc: Running products of factors, such as e-processes.

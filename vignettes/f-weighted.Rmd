@@ -1,0 +1,211 @@
+---
+title: "An F-weighted portfolio"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{An F-weighted portfolio}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4)
+library(seqan)
+show_diagram <- function(x, ...) {
+  cat('<pre class="mermaid">', as_mermaid(x, ...), "</pre>", sep = "\n")
+}
+blue <- "#2c6f9b"; red <- "#b5473c"; grey <- "grey55"; green <- "#0F6E56"; purple <- "#534AB7"
+```
+
+<style>
+pre.mermaid {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  text-align: center;
+}
+</style>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({ startOnLoad: true });
+</script>
+
+`rebalanced()` divides wealth between several product processes before each
+observation. This vignette works through one way of choosing the weights,
+the F-weighted portfolio, on a small example, and writes it three ways:
+with `f_weighted()`, by hand with `weight_rule()`, and as a
+`mean_process()` of constant splits. The notation is that of
+`vignette("notation")`. The diagrams are drawn by `as_mermaid()` and need an
+internet connection, to load [Mermaid](https://mermaid.js.org).
+
+## The setting
+
+A coin lands heads 60% of the time. Two bets are on offer, both far too
+aggressive: one multiplies your wealth by 1.8 on heads and 0.3 on tails, the
+other does the reverse.
+
+```{r}
+heads_bet <- function(x) ifelse(x == 1, 1.8, 0.3)
+tails_bet <- function(x) ifelse(x == 1, 0.3, 1.8)
+
+flips    <- observations()                                # X_t
+on_heads <- product_process(combine(heads_bet, flips))    # A^(1)
+on_tails <- product_process(combine(tails_bet, flips))    # A^(2)
+```
+
+Each loses money in the long run, even the one on the right side: its
+average log factor is $0.6 \log 1.8 + 0.4 \log 0.3 \approx -0.13$. A fixed
+split of $b$ on heads and $1 - b$ on tails multiplies by $0.3 + 1.5b$ on
+heads and $1.8 - 1.5b$ on tails, and the split with the best average log
+factor is $b^* = 0.64$, which *grows* at about $+0.07$ per flip. Nobody knows
+$b^*$ in advance. The F-weighted portfolio puts a prior on $b$ instead.
+
+## Written with `f_weighted()`
+
+```{r}
+share  <- seq(0, 1, by = 0.02)           # 51 values of b
+splits <- cbind(share, 1 - share)        # one portfolio in each row
+prior  <- rep(1 / 51, 51)                # F: equal mass on each
+
+B <- rebalanced(on_heads, on_tails, weights = f_weighted(splits, prior))
+```
+
+```{r, echo = FALSE, results = "asis"}
+show_diagram(B)
+```
+
+## Written with `weight_rule()`
+
+The same rule by hand. The state is the log wealth of each of the 51
+portfolios. The weights are the portfolios averaged by prior times wealth,
+and an observation multiplies each portfolio's wealth by its own factor.
+
+```{r}
+by_hand <- weight_rule(
+  start = function(k) numeric(nrow(splits)),            # log S_0(b) = 0
+  weights = function(state) {
+    mass <- prior * exp(state - max(state))             # F(b) S_{t-1}(b)
+    colSums(mass * splits) / sum(mass)                  # w_{t-1}
+  },
+  update = function(state, factors) {
+    state + log(drop(splits %*% factors))               # log S_t(b)
+  },
+  label = "F-weighted portfolio, by hand"
+)
+
+B_hand <- rebalanced(on_heads, on_tails, weights = by_hand)
+```
+
+## Written as a mean of constant splits
+
+And the definition itself: one constant rebalanced portfolio for each $b$,
+averaged with the prior.
+
+```{r}
+S <- lapply(share, \(b) rebalanced(on_heads, on_tails, weights = c(b, 1 - b)))
+B_mean <- mean_process(S, weights = prior)
+```
+
+`f_weighted()` computes the same thing inside the single `rebalanced()` box
+of the first diagram. Drawn out, the mean has one `rebalanced()` box for
+each split, which for 51 of them is too wide to read. Here is the same
+construction with five:
+
+```{r}
+five <- seq(0, 1, by = 0.25)
+S_five <- lapply(five, \(b) rebalanced(on_heads, on_tails, weights = c(b, 1 - b)))
+B_five <- mean_process(S_five)
+```
+
+```{r, echo = FALSE, results = "asis"}
+show_diagram(B_five)
+```
+
+## Running it
+
+```{r}
+set.seed(2026)
+update(flips, new_x = rbinom(300, 1, 0.6))
+
+c(f_weighted = value(B), weight_rule = value(B_hand), mean_of_splits = value(B_mean))
+all.equal(value(B, Inf), value(B_hand, Inf))
+all.equal(value(B, Inf), value(B_mean, Inf))
+```
+
+```{r, echo = FALSE}
+t <- 0:300
+path <- function(p) c(1, value(p, Inf))
+final <- vapply(S, value, numeric(1))
+best <- which.max(final)
+op <- par(mar = c(4, 5.5, 1, 1))
+plot(t, path(B), type = "n", log = "y", las = 1, xlab = "Flips", ylab = "",
+     ylim = range(path(on_heads), path(B), path(S[[best]]), 1e-12))
+title(ylab = "Wealth", line = 4.2)
+lines(t, path(on_tails), col = grey, lty = 3)
+lines(t, path(on_heads), col = grey)
+lines(t, path(mean_process(on_heads, on_tails)), col = purple, lty = 2)
+lines(t, path(S[[best]]), col = red)
+lines(t, path(B), col = blue, lwd = 2)
+legend("bottomleft", bty = "n", cex = 0.85,
+       legend = c("F-weighted portfolio", sprintf("best constant split in hindsight (b = %.2f)", share[best]),
+                  "mean_process(on_heads, on_tails)", "on_heads alone", "on_tails alone"),
+       col = c(blue, red, purple, grey, grey), lty = c(1, 1, 2, 1, 3), lwd = c(2, 1, 1, 1, 1))
+par(op)
+```
+
+Both bets lose on their own, and so does their plain mean, which can only
+ever do as well as the better of the two. The best constant split grows, and
+the F-weighted portfolio follows it at a roughly constant distance on the log
+scale: the price of not knowing $b^*$.
+
+### The weights it used
+
+The weight on heads before each flip can be read back from the factors,
+since $B_t / B_{t-1} = w_{t-1} R^{(1)}_t + (1 - w_{t-1}) R^{(2)}_t$.
+
+```{r}
+ratio <- function(p) { v <- c(1, value(p, Inf)); v[-1] / v[-length(v)] }
+w_heads <- (ratio(B) - ratio(on_tails)) / (ratio(on_heads) - ratio(on_tails))
+```
+
+```{r, echo = FALSE, fig.height = 3.6}
+op <- par(mar = c(4, 4.5, 1, 1))
+plot(1:300, w_heads, type = "l", col = blue, lwd = 1.5, las = 1, ylim = c(0, 1),
+     xlab = "Flips", ylab = expression(w[t - 1] ~ "on heads"))
+abline(h = 0.64, lty = 2, col = red)
+abline(h = 0.5, lty = 3, col = grey)
+abline(h = share[best], lty = 2, col = green)
+legend("bottomright", bty = "n", cex = 0.85,
+       legend = c("weight used", sprintf("best split for these 300 flips, b = %.2f", share[best]),
+                  "long-run best split, b* = 0.64", "prior mean"),
+       col = c(blue, green, red, grey), lty = c(1, 2, 2, 3), lwd = c(1.5, 1, 1, 1))
+par(op)
+```
+
+It starts at one half, the mean of the prior, and settles near the split
+that has done best on the flips seen, as the portfolios close to it come to
+hold most of the wealth. That is the best split in hindsight for this
+sample, which need not be the long-run best: the portfolio competes with
+what happened, not with the truth.
+
+### Prior and posterior over the splits
+
+```{r, echo = FALSE, fig.height = 3.8}
+post <- prior * final / sum(prior * final)
+op <- par(mar = c(4, 4.5, 1, 1))
+plot(share, post, type = "h", lwd = 3, col = blue, las = 1,
+     xlab = "b, the share on heads", ylab = "Mass")
+points(share, prior, pch = 16, cex = 0.5, col = grey)
+abline(v = share[best], lty = 2, col = green)
+legend("topleft", bty = "n", cex = 0.85, legend = c("prior F", "prior times wealth after 300 flips, normalised"),
+       col = c(grey, blue), pch = c(16, NA), lty = c(NA, 1), lwd = c(NA, 3))
+par(op)
+```
+
+The weights in the previous plot are the mean of this distribution at each
+time.
+
+## Where to go next
+
+`?f_weighted` shows how to use portfolios drawn from a continuous prior, and
+what that does and does not approximate. `?weight_rule` is the general form,
+for rules of your own. `?rebalanced` says what the result is valid for.

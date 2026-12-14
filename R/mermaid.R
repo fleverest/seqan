@@ -131,7 +131,7 @@ diagram_node <- function(x, expand, root) {
                 x@processes))
   }
   if (S7::S7_inherits(x, mean_process)) {
-    return(node("mean_process()", "a weighted mean at each observation",
+    return(node("mean_process()", "the mean at each observation",
                 "combine", x@processes))
   }
   if (S7::S7_inherits(x, batched)) {

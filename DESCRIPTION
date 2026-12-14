@@ -43,6 +43,7 @@ Collate:
     'sequential_test.R'
     'stopped.R'
     'mermaid.R'
+    'weight_rule.R'
     'rebalanced.R'
     'sources.R'
     'sprt.R'
