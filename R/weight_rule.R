@@ -180,7 +180,8 @@ run_weight_rule <- function(rule, state, factors) {
 #'
 #' @return A weight rule, for the `weights` argument of [rebalanced()].
 #'
-#' @seealso [weight_rule()] to write other rules.
+#' @seealso [weight_rule()] to write other rules, and
+#'   `vignette("f-weighted")` for a worked example.
 #'
 #' @references
 #' T. M. Cover (1991). Universal portfolios. *Mathematical Finance*, 1(1),

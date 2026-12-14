@@ -92,5 +92,6 @@ sequences from the regret of universal portfolio. \emph{IEEE Transactions on
 Information Theory}, 70(1), 436-455.
 }
 \seealso{
-\code{\link[=weight_rule]{weight_rule()}} to write other rules.
+\code{\link[=weight_rule]{weight_rule()}} to write other rules, and
+\code{vignette("f-weighted")} for a worked example.
 }

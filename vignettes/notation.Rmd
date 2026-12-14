@@ -514,7 +514,8 @@ There is no closed form here for a continuous $F$. To approximate one,
 choose the portfolios yourself, for instance by drawing them from it; the
 result is exact for the portfolios drawn and approximate for the prior they
 were drawn from. `?f_weighted` has an example, and `weight_rule()` is how to
-write other rules that keep a state.
+write other rules that keep a state. `vignette("f-weighted")` works through
+one portfolio with plots and diagrams.
 
 ### What rebalancing is valid for
 
