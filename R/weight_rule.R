@@ -112,10 +112,11 @@ S7::method(print, weight_rule) <- function(x, ...) {
 # The weights a rule gives for some observations, and its state after them.
 # `factors` has a row for each observation.
 run_weight_rule <- function(rule, state, factors) {
-  if (!is.null(rule@chunk)) {
+  n <- nrow(factors)
+  # A single observation is quicker through the rule's own functions
+  if (!is.null(rule@chunk) && n > 1L) {
     return(rule@chunk(state, factors))
   }
-  n <- nrow(factors)
   k <- ncol(factors)
   weights <- matrix(NA_real_, n, k)
   for (i in seq_len(n)) {
@@ -275,7 +276,7 @@ f_weighted <- function(portfolios, prior = NULL) {
   # whatever is done next, and the prior is used.
   posterior <- function(log_wealth) {
     scores <- sweep(log_wealth, 2L, log_prior, `+`)
-    top <- apply(scores, 1L, max)
+    top <- scores[cbind(seq_len(nrow(scores)), max.col(scores, "first"))]
     scores[top == -Inf, ] <- rep(log_prior, each = sum(top == -Inf))
     top[top == -Inf] <- max(log_prior)
     mass <- exp(scores - top)
@@ -292,16 +293,30 @@ f_weighted <- function(portfolios, prior = NULL) {
     label = sprintf("F-weighted portfolio, prior on %d portfolios",
                     n_portfolios)
   )
-  rule@chunk <- function(state, factors) {
+  # Many observations at once. Row i of `before` holds the portfolios' log
+  # wealths after observation i - 1, so the weights for observation i do not
+  # use its factors.
+  several <- function(state, factors) {
     n <- nrow(factors)
-    # A portfolio with no weight on a component takes no part in it,
-    # whatever its factor
     gains <- log(mix_factors(factors, portfolios))
     # apply() drops the row when there is only one observation
-    growth <- matrix(apply(gains, 2L, cumsum), nrow = n)
-    after <- sweep(growth, 2L, state, `+`)
+    after <- sweep(matrix(apply(gains, 2L, cumsum), nrow = n), 2L, state, `+`)
     before <- rbind(state, after, deparse.level = 0)[seq_len(n), , drop = FALSE]
     list(weights = posterior(before) %*% portfolios, state = after[n, ])
+  }
+  # In blocks, so that the working matrices (a row for each observation and
+  # a column for each portfolio) stay small however much data arrives
+  rows_at_once <- max(1L, 200000L %/% n_portfolios)
+  rule@chunk <- function(state, factors) {
+    n <- nrow(factors)
+    weights <- matrix(0, n, ncol(portfolios))
+    for (from in seq(1L, n, by = rows_at_once)) {
+      rows <- from:min(n, from + rows_at_once - 1L)
+      block <- several(state, factors[rows, , drop = FALSE])
+      weights[rows, ] <- block$weights
+      state <- block$state
+    }
+    list(weights = weights, state = state)
   }
   rule
 }
