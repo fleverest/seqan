@@ -88,8 +88,11 @@ as_mermaid <- function(x, expand = FALSE) {
   structure(out, class = "seqan_mermaid")
 }
 
-# Registered through S7, like the package's other print methods
-S7::method(print, S7::new_S3_class("seqan_mermaid")) <- function(x, ...) {
+# An S3 method registered on base's print by name. S7 leaves an object called
+# `print` in this namespace for its own methods, so a plain S3method(print, ...)
+# would be registered against that and never found.
+#' @exportS3Method base::print
+print.seqan_mermaid <- function(x, ...) {
   cat(unclass(x), "\n", sep = "")
   invisible(x)
 }
